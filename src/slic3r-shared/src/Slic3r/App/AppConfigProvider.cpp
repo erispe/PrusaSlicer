@@ -55,6 +55,11 @@ void AppConfigProvider::set_last_used_export_destination(const std::string& dest
     );
 }
 
+bool AppConfigProvider::get_connect_auto_sync_filaments() const
+{
+    return AppServices::instance().app_config().get<bool>("connect_auto_sync_filaments");
+}
+
 bool AppConfigProvider::get_show_step_import_parameters() const
 {
     return AppServices::instance().app_config().get<bool>("show_step_import_parameters");

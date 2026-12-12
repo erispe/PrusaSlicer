@@ -23,6 +23,7 @@
 #include <boost/uuid/uuid_io.hpp>
 
 #include <algorithm>
+#include <fmt/format.h>
 #include <memory>
 #include <optional>
 #include <variant>
@@ -152,14 +153,22 @@ bool PhysicalPrinterInteractor::apply_selection(const std::string& uuid, bool ap
 
     // Hw config can be missing for Connect printers with incomplete data
     if (apply_hw_config && physical_printer.hw_config.has_value()) {
+        // Unless the user chose to sync the filaments on the printer switch (see sync_connect_materials()),
+        // only the material types are preferred. The button synchronizes the filaments then.
+        auto& platform = Platform::PlatformServices::instance();
+        const bool auto_sync = platform.has_app_config_provider()
+            && platform.app_config_provider().get_connect_auto_sync_filaments();
         const std::vector<Preset::ConnectMaterial> materials = connect_materials(physical_printer);
-        const Preset::PreferredMaterialTypes material_types =
+        std::vector<std::string> previous_matdb_uuids; // before the switch selects the filaments
+        for (size_t slot = 0; auto_sync && slot < m_preset_interactor.selected_printer_preset().materials.size(); ++slot) {
+            previous_matdb_uuids.emplace_back(m_preset_interactor.selected_printer_preset().material_matdb_uuid(slot));
+        }
+        Preset::PreferredMaterialTypes material_types =
             Preset::PrinterPresetSelector::material_types(materials);
-        std::vector<std::string> previous_matdb_uuids;
-        if (!materials.empty()) {
-            const auto& selected = m_preset_interactor.selected_printer_preset();
-            for (size_t slot = 0; slot < selected.materials.size(); ++slot) {
-                previous_matdb_uuids.emplace_back(selected.material_matdb_uuid(slot));
+        if (!auto_sync) {
+            for (Preset::PreferredMaterial& material : material_types) {
+                material.matdb_uuid.clear();
+                material.matdb_material.reset();
             }
         }
         if (physical_printer.is_runtime) {
@@ -183,7 +192,11 @@ bool PhysicalPrinterInteractor::apply_selection(const std::string& uuid, bool ap
             return false;
         }
 
-        complete_connect_materials(materials, previous_matdb_uuids);
+        if (auto_sync) {
+            sync_connect_materials(materials, previous_matdb_uuids);
+        } else {
+            m_printer_preset_selector.warn_material_mismatches(material_types);
+        }
     }
 
     m_selected_uuid = uuid;
@@ -237,59 +250,6 @@ PhysicalPrinterInteractor::connect_materials(const PhysicalPrinterConfig& printe
         }
     }
     return materials;
-}
-
-void PhysicalPrinterInteractor::complete_connect_materials(
-    const std::vector<Preset::ConnectMaterial>& materials,
-    const std::vector<std::string>& previous_matdb_uuids
-)
-{
-    std::vector<Preset::ConnectSlotColor> slot_colors =
-        m_printer_preset_selector.complete_connect_materials(
-            materials,
-            previous_matdb_uuids,
-            [this](size_t slot_index, const Domain::MatDb::Material& material)
-            {
-                // The presets the material selection offers for the material are those whose
-                // MDB match rule matches it.
-                const auto& selected         = m_preset_interactor.selected_printer_preset();
-                const std::string& preset_id = selected.materials.at(slot_index).id;
-                const Preset::MaterialPresetProjectView view =
-                    m_preset_interactor.get_material_presets_view(
-                        m_current_project_id,
-                        selected.hw_config.id,
-                        selected.printer.id,
-                        selected.print.id,
-                        slot_index
-                    );
-                for (const auto& [preset, rule] : view.match_rules()) {
-                    if (preset.id == preset_id && rule.match(material) > 0) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-        );
-
-    ProjectSettingsInteractor& settings = m_project_interactor.project_settings_interactor();
-    std::vector<std::string> colors(slot_colors.size());
-    for (size_t slot = 0; slot < slot_colors.size(); ++slot) {
-        if (slot_colors[slot].reset_to_auto) {
-            settings.reset_color_to_auto(
-                m_current_project_id,
-                m_current_container_id,
-                static_cast<int>(slot)
-            );
-        }
-        colors[slot] = std::move(slot_colors[slot].color);
-    }
-    if (std::ranges::any_of(colors, [](const std::string& color) { return !color.empty(); })) {
-        settings.set_colors_from_connect(
-            m_current_project_id,
-            m_current_container_id,
-            std::move(colors)
-        );
-    }
 }
 
 void PhysicalPrinterInteractor::clear_selection()
@@ -402,6 +362,99 @@ bool PhysicalPrinterInteractor::is_connect_printer_selected() const
 {
     const PhysicalPrinterConfig* printer = selected_physical_printer_data();
     return printer != nullptr && is_connect_printer(*printer);
+}
+
+void PhysicalPrinterInteractor::fetch_selected_connect_materials(
+    std::function<void(std::vector<Preset::ConnectMaterial>)> on_done,
+    std::function<void(std::string)> on_fail
+)
+{
+    const PhysicalPrinterConfig* printer = selected_physical_printer_data();
+    const auto* upload = printer ? std::get_if<ConnectUpload>(&printer->payload) : nullptr;
+    if (upload == nullptr) {
+        // TRN Shown when the filament sync button is used without a Prusa Connect printer selected.
+        on_fail(_u8L("Select a Prusa Connect printer first."));
+        return;
+    }
+
+    auto succ_fn = [this, uuid = upload->printer_uuid, on_done, on_fail](const std::string&)
+    {
+        m_dispatcher.dispatch_on_main_thread(
+            [this, uuid, on_done, on_fail]()
+            {
+                const PhysicalPrinterConfig* printer = selected_physical_printer_data();
+                const auto* upload = printer ? std::get_if<ConnectUpload>(&printer->payload) : nullptr;
+                if (upload == nullptr || upload->printer_uuid != uuid) {
+                    on_fail(_u8L("The selected printer changed."));
+                    return;
+                }
+                std::vector<Preset::ConnectMaterial> materials = connect_materials(*printer);
+                if (materials.empty()) {
+                    on_fail(_u8L("Failed to read the printer data from Prusa Connect."));
+                    return;
+                }
+                on_done(std::move(materials));
+            }
+        );
+    };
+    auto fail_fn = [this, on_fail](const std::string& error)
+    { m_dispatcher.dispatch_on_main_thread([on_fail, error]() { on_fail(error); }); };
+
+    m_connect_printer_service.fetch_printer_list(std::move(succ_fn), std::move(fail_fn));
+}
+
+void PhysicalPrinterInteractor::sync_connect_materials(
+    const std::vector<Preset::ConnectMaterial>& materials,
+    const std::vector<std::string>& previous_matdb_uuids
+)
+{
+    std::vector<std::string> colors(materials.size());
+    std::vector<std::string> warnings;
+    for (size_t slot = 0; slot < materials.size(); ++slot) {
+        const Preset::ConnectMaterial& material = materials[slot];
+        if (material.type.empty() && !material.matdb_material.has_value()) {
+            continue; // nothing loaded in this slot
+        }
+        const std::string previous_matdb_uuid = slot < previous_matdb_uuids.size()
+            ? previous_matdb_uuids[slot]
+            : std::string{m_preset_interactor.selected_printer_preset().material_matdb_uuid(slot)};
+        const auto selection = m_preset_interactor.select_connect_material(
+            slot, {material.type, material.matdb_uuid, material.matdb_material}
+        );
+        if (!selection.has_value()) {
+            // TRN Warning line, first {} is the material type, second {} the slot number.
+            warnings.push_back(fmt::format(
+                fmt::runtime(_u8L("No material profile matches {} in slot {}.")), material.type, slot + 1
+            ));
+            continue;
+        }
+        if (selection->created) {
+            // TRN First {} is the new material profile name, second {} the profile it was copied from.
+            warnings.push_back(fmt::format(
+                fmt::runtime(_u8L("Created the material profile '{}'. Its settings were copied from '{}', check them before printing.")),
+                selection->name,
+                selection->copied_from
+            ));
+        }
+        colors[slot] = material.color;
+        if (material.color.empty()
+            && m_preset_interactor.selected_printer_preset().material_matdb_uuid(slot) != previous_matdb_uuid)
+        {
+            // The color of the previous filament doesn't belong to this one.
+            m_project_interactor.project_settings_interactor().reset_color_to_auto(
+                m_current_project_id, m_current_container_id, static_cast<int>(slot)
+            );
+        }
+    }
+    // Selecting a material preset resets the slot color, so the colors are set afterwards.
+    if (std::ranges::any_of(colors, [](const std::string& c) { return !c.empty(); })) {
+        m_project_interactor.project_settings_interactor().set_colors_from_connect(
+            m_current_project_id, m_current_container_id, std::move(colors)
+        );
+    }
+    for (const std::string& warning : warnings) {
+        m_printer_preset_selector.warn(warning);
+    }
 }
 
 bool PhysicalPrinterInteractor::create_or_save_physical_printer(

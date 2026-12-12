@@ -476,6 +476,15 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_General;
     def->init_fn = []() { return Domain::ConfigValue(false); }; // off by default, so it does not fire before wizard on the first run!
 
+    def = defs.add("connect_auto_sync_filaments", typeid(bool));
+    def->location = Domain::AppConfigLocation{};
+    def->gui_type = GUIType::checkbox;
+    def->label = L("Sync filaments when selecting a Prusa Connect printer");
+    def->tooltip = L("Set the filament profiles and colors to the filaments loaded in a Prusa Connect printer when the printer is selected. When off, the filaments are synchronized by the button next to the filament list.");
+    def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
+    def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_General;
+    def->init_fn = []() { return Domain::ConfigValue(false); };
+
     def = defs.add("layout_main_left_column_width", typeid(double));
     def->location = Domain::AppConfigLocation{};
     def->category = Domain::ConfigItemDef::Category::Hidden;

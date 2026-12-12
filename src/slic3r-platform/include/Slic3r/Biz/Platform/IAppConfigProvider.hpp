@@ -17,6 +17,9 @@ public:
   virtual std::string last_used_export_destination() const = 0;
   virtual void set_last_used_export_destination(const std::string& destination) = 0;
 
+  /// Whether selecting a Prusa Connect printer also synchronizes its filaments.
+  virtual bool get_connect_auto_sync_filaments() const = 0;
+
   virtual bool get_show_step_import_parameters() const = 0;
   virtual void set_show_step_import_parameters(bool show) = 0;
   virtual double get_step_linear_precision() const = 0;

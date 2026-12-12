@@ -14,6 +14,8 @@
 #include "Slic3r/Biz/ProjectInteractor.hpp"
 #include "Slic3r/Biz/I18N/I18N.hpp"
 #include "Slic3r/Biz/Preset/PresetSelectionCheck.hpp"
+#include "fmt/format.h"
+#include "Slic3r/Log.hpp"
 
 #include "Slic3r/App/AppServices.hpp"
 #include "Slic3r/App/IDialogManager.hpp"
@@ -226,6 +228,15 @@ SidebarBed::SidebarBed(Biz::ProjectInteractor& project_interactor, Navigator& na
             m_navigator.set_opened_dialog(nullptr);
         }
     };
+
+    m_sync_connect_materials_button = emplace_back<LayoutButton>(
+        Biz::_u8L("Sync filaments from Prusa Connect"),
+        Render::Icon::Connect,
+        Biz::_u8L("Set the filament profiles and colors to match the filaments loaded in the selected Prusa Connect printer")
+    );
+    m_sync_connect_materials_button->set_object_name("SyncConnectMaterialsButton");
+    m_sync_connect_materials_button->callbacks().action = [this]() { sync_materials_from_connect(); };
+    this->update_sync_connect_materials_visibility();
 
     m_purging_volumes_button = emplace_back<LayoutButton>(Biz::_u8L("Purging volumes"));
     m_purging_volumes_button->set_object_name("PurgingVolumesButton");
@@ -459,11 +470,44 @@ void SidebarBed::on_preset_selection_changed(
 void SidebarBed::on_selected_physical_printer_changed()
 {
     update_printer_button();
+    update_sync_connect_materials_visibility();
 }
 
 void SidebarBed::on_selected_physical_printer_updated()
 {
     update_printer_button();
+    update_sync_connect_materials_visibility();
+}
+
+void SidebarBed::update_sync_connect_materials_visibility()
+{
+    m_sync_connect_materials_button->set_visible(
+        m_project_interactor.physical_printer_interactor().is_connect_printer_selected()
+    );
+}
+
+void SidebarBed::sync_materials_from_connect()
+{
+    if (m_sync_connect_materials_in_flight) {
+        return;
+    }
+    m_sync_connect_materials_in_flight = true;
+
+    auto& physical_printer_interactor = m_project_interactor.physical_printer_interactor();
+    auto on_done = [this](std::vector<Biz::Preset::ConnectMaterial> materials)
+    {
+        m_sync_connect_materials_in_flight = false;
+        m_project_interactor.physical_printer_interactor().sync_connect_materials(materials);
+    };
+    auto on_fail = [this](std::string error)
+    {
+        m_sync_connect_materials_in_flight = false;
+        m_project_interactor.physical_printer_interactor().printer_preset_selector().warn(
+            // TRN {} is the reason why the sync failed.
+            fmt::format(fmt::runtime(Biz::_u8L("Could not sync filaments from Prusa Connect: {}")), error)
+        );
+    };
+    physical_printer_interactor.fetch_selected_connect_materials(std::move(on_done), std::move(on_fail));
 }
 
 PrinterSettingsDialog& SidebarBed::logical_printer_settings_dialog()

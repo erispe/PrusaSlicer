@@ -329,6 +329,28 @@ public:
 
     void set_material_matdb_uuid(size_t material_index, const std::string& uuid);
 
+    /// Result of PresetInteractor::select_connect_material().
+    struct ConnectMaterialSelection
+    {
+        bool        created{false}; ///< A new "{brand} {type}" preset was created.
+        std::string name;           ///< Name of the created preset.
+        std::string copied_from;    ///< Name of the preset the new one was copied from.
+    };
+    /**
+     * @brief Selects the material preset for a filament reported by Connect in the slot.
+     *
+     * In this order: the preset the MDB match rules rank highest unless it is a generic one,
+     * the preset named "{brand} {type}" (exact brand, case-insensitive), else a new
+     * "{brand} {type}" user preset copied from the generic match (or from the preferred preset
+     * of the type). Without a brand, the generic match or the preferred preset of the type is
+     * used. Runtime presets (e.g. of a printer profile from a 3mf) are used when there is no
+     * other preset of the type. The MDB uuid is stored with the selected preset.
+     * @return Nullopt if no preset could be selected.
+     */
+    std::optional<ConnectMaterialSelection> select_connect_material(
+        size_t material_index, const PreferredMaterial& material
+    );
+
     using ConfigItemModifyFn = std::function<void(Domain::ConfigItem&)>;
 
     void set_preset_value(

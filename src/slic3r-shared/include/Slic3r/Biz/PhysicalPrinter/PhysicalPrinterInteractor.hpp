@@ -109,6 +109,26 @@ public:
     bool is_connect_printer_selected() const;
 
     /**
+     * @brief Fetches the current state of the selected Connect printer and reports the filaments
+     * loaded in its slots. Both callbacks run on the main thread.
+     */
+    void fetch_selected_connect_materials(
+        std::function<void(std::vector<Preset::ConnectMaterial>)> on_done,
+        std::function<void(std::string)> on_fail
+    );
+    /**
+     * @brief Sets the material presets, MDB materials and colors of the slots to the filaments
+     * loaded in the Connect printer, see PresetInteractor::select_connect_material().
+     * Creating a preset is reported by a warning.
+     */
+    /// @param previous_matdb_uuids  MDB uuids of the slots before something else selected the
+    /// filaments, the current ones when empty. A color is replaced only for a changed material.
+    void sync_connect_materials(
+        const std::vector<Preset::ConnectMaterial>& materials,
+        const std::vector<std::string>& previous_matdb_uuids = {}
+    );
+
+    /**
      * @note Also selects this printer
      * @return False if the user canceled the switch of the printer config because of unsaved
      * changes; the printer isn't stored then.
@@ -180,12 +200,6 @@ private:
     /// (MDB), one per material slot; empty for other printers.
     std::vector<Preset::ConnectMaterial>
     connect_materials(const PhysicalPrinterConfig& printer) const;
-    /// Checks the filaments selected by the printer switch and applies their colors.
-    /// @param previous_matdb_uuids  MDB uuids of the material slots before the switch.
-    void complete_connect_materials(
-        const std::vector<Preset::ConnectMaterial>& materials,
-        const std::vector<std::string>& previous_matdb_uuids
-    );
     void clear_selection();
     void set_last_used(const std::string& uuid);
 

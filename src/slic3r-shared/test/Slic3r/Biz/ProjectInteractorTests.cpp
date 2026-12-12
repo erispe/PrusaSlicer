@@ -31,6 +31,9 @@
 #include <boost/filesystem/operations.hpp>
 #include <boost/nowide/filesystem.hpp>
 
+#include "Slic3r/Biz/Platform/IAppConfigProvider.hpp"
+#include "Slic3r/Biz/Platform/PlatformServices.hpp"
+
 #include <fmt/format.h>
 #include <nlohmann/json.hpp>
 
@@ -602,6 +605,28 @@ struct TestMatDbDir
     boost::filesystem::path matdb_dir;
 };
 
+/// App config of the tests: only the option of syncing the filaments on a printer switch is real.
+class AutoSyncAppConfigProvider final : public Slic3r::Biz::Platform::IAppConfigProvider
+{
+public:
+    explicit AutoSyncAppConfigProvider(const bool& auto_sync) : m_auto_sync(auto_sync) {}
+    boost::filesystem::path download_dir() const override { return {}; }
+    std::string last_used_physical_printer() const override { return {}; }
+    void set_last_used_physical_printer(const std::string&) override {}
+    std::string last_used_export_destination() const override { return {}; }
+    void set_last_used_export_destination(const std::string&) override {}
+    bool get_connect_auto_sync_filaments() const override { return m_auto_sync; }
+    bool get_show_step_import_parameters() const override { return false; }
+    void set_show_step_import_parameters(bool) override {}
+    double get_step_linear_precision() const override { return 0; }
+    void set_step_linear_precision(double) override {}
+    double get_step_angle_precision() const override { return 0; }
+    void set_step_angle_precision(double) override {}
+
+private:
+    const bool& m_auto_sync;
+};
+
 struct ConnectSelectPrinterFixture :
     public TestMatDbDir,
     public PhysicalPrinterFromProjectFixture,
@@ -626,7 +651,9 @@ struct ConnectSelectPrinterFixture :
         connect_message_handler().add_listener<IConnectHandlerListener>(this);
         physical_printers()
             .printer_preset_selector()
-            .add_listener<Slic3r::Biz::Preset::IPrinterPresetSelectorListener>(this);
+            .add_listener<Slic3r::Biz::Preset::IPrinterPresetSelectorListener>(this);        Slic3r::Biz::Platform::PlatformServices::instance().set_app_config_provider(
+            std::make_unique<AutoSyncAppConfigProvider>(auto_sync_filaments)
+        );
     }
 
     ~ConnectSelectPrinterFixture()
@@ -635,6 +662,7 @@ struct ConnectSelectPrinterFixture :
             .printer_preset_selector()
             .remove_listener<Slic3r::Biz::Preset::IPrinterPresetSelectorListener>(this);
         connect_message_handler().remove_listener<IConnectHandlerListener>(this);
+        Slic3r::Biz::Platform::PlatformServices::instance().set_app_config_provider(nullptr);
     }
 
     void on_connect_handler_error(const std::string& msg) override
@@ -839,6 +867,8 @@ struct ConnectSelectPrinterFixture :
         );
     }
 
+    /// The option of syncing the filaments when a Connect printer is selected.
+    bool auto_sync_filaments{true};
     nlohmann::json printer_list{{"printers", nlohmann::json::array()}};
     std::vector<std::string> errors;
     std::vector<std::string> warnings;
