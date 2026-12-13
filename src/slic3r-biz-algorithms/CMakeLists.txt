@@ -68,7 +68,9 @@ add_library(slic3r-biz-algorithms STATIC
     src/Slic3r/Biz/Algorithms/SlaPoints.cpp
     include/Slic3r/Biz/Algorithms/SlaPoints.hpp
     src/Slic3r/Biz/Algorithms/Color.cpp
+    src/Slic3r/Biz/Algorithms/ColorMatch.cpp
     include/Slic3r/Biz/Algorithms/Color.hpp
+    include/Slic3r/Biz/Algorithms/ColorMatch.hpp
     include/Slic3r/Biz/Algorithms/StringUtils.hpp
     src/Slic3r/Biz/Algorithms/StringUtils.cpp
     include/Slic3r/Biz/Algorithms/AABBTreeIndirect.hpp
@@ -151,6 +153,7 @@ if(SLIC3R_BUILD_TESTS)
         test/Slic3r/Biz/Algorithms/ZipArchiveTests.cpp
         test/Slic3r/Biz/Algorithms/SlaPointsTests.cpp
         test/Slic3r/Biz/Algorithms/MirrorAxesTests.cpp
+        test/Slic3r/Biz/Algorithms/ColorMatchTests.cpp
 
     )
     target_include_directories(slic3r-biz-algorithms-tests PRIVATE test)

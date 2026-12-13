@@ -1494,6 +1494,54 @@ void TriangleSelector::set_facet(int facet_idx, TriangleStateType state) {
     this->set_triangle_state(facet_idx, state);
 }
 
+void TriangleSelector::paint_facet_by_function(int facet_idx, const StateAtPointFn& state_at, float max_edge_length)
+{
+    assert(this->is_original_triangle(facet_idx));
+    this->set_edge_limit(max_edge_length);
+    this->undivide_triangle(facet_idx);
+    this->paint_recursive(facet_idx, m_neighbors[facet_idx], state_at, 0);
+}
+
+void TriangleSelector::paint_recursive(int facet_idx, const Index3 &neighbors, const StateAtPointFn& state_at, int depth)
+{
+    // Every level at least halves a long edge, so this only guards against degenerate input.
+    constexpr int MAX_DEPTH = 24;
+
+    const Triangle& tr = m_triangles[facet_idx];
+    assert(tr.valid() && ! tr.is_split());
+    const Vec3f& a = m_vertices[tr.verts_idxs[0]].v;
+    const Vec3f& b = m_vertices[tr.verts_idxs[1]].v;
+    const Vec3f& c = m_vertices[tr.verts_idxs[2]].v;
+
+    const std::array<Vec3f, 7> samples = {
+        a, b, c, 0.5f * (a + b), 0.5f * (b + c), 0.5f * (c + a), (a + b + c) / 3.f,
+    };
+    const TriangleStateType centroid_state = state_at(samples[6]);
+    bool uniform = true;
+    for (size_t i = 0; i < 6 && uniform; ++i)
+        uniform = state_at(samples[i]) == centroid_state;
+
+    const float longest_sqr = std::max({(b - a).squaredNorm(), (c - b).squaredNorm(), (a - c).squaredNorm()});
+    if (uniform || longest_sqr <= m_edge_limit_sqr || depth >= MAX_DEPTH) {
+        this->set_triangle_state(facet_idx, centroid_state);
+        return;
+    }
+
+    this->split_triangle(facet_idx, neighbors);
+    const Triangle& split = m_triangles[facet_idx];
+    if (! split.is_split()) {
+        this->set_triangle_state(facet_idx, centroid_state);
+        return;
+    }
+
+    const int num_of_children = split.number_of_split_sides() + 1;
+    for (int i = 0; i < num_of_children; ++i) {
+        // The triangle vector may have been reallocated by the recursion.
+        const Triangle& parent = m_triangles[facet_idx];
+        this->paint_recursive(parent.children[i], this->child_neighbors(parent, neighbors, i), state_at, depth + 1);
+    }
+}
+
 void TriangleSelector::remap_states(const std::map<TriangleStateType, TriangleStateType>& remap)
 {
     for (Triangle& tr : m_triangles) {

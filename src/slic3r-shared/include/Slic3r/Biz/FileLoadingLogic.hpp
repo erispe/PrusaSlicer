@@ -5,6 +5,7 @@
 #include "Slic3r/Domain/Model.hpp"
 #include "Slic3r/Domain/TriangleMesh.hpp"
 #include "Slic3r/Biz/FileOpen/FileLoadJob.hpp"
+#include "Slic3r/Biz/Format/OBJ.hpp"
 
 #include <optional>
 #include <string>
@@ -52,6 +53,22 @@ struct ImportedFileData
     bool geometry_only_3mf        = false;
     bool is_converted_from_inches = false;
     bool is_converted_from_meters = false;
+    /// Per-triangle colors of an OBJ file with materials or vertex colors, in the order of the triangles of `mesh`.
+    std::vector<Biz::ObjFaceColor> face_colors;
+    /// Non-fatal problems found while reading the file that the user should hear about.
+    std::vector<std::string> warnings;
+};
+
+/**
+ * @brief Colors of an imported object that can be matched to extruders.
+ */
+struct ImportedObjectColors
+{
+    /// Instance of the object that was created for the file.
+    Domain::ElementRef instance;
+    std::string file_name;
+    std::vector<Biz::ObjFaceColor> face_colors;
+    std::vector<std::string> warnings;
 };
 
 /**
@@ -62,6 +79,8 @@ struct ImportToSceneResult {
     Domain::ElementRefs instances;
     // True if at least one 3MF was loaded as geometry only.
     bool geometry_only_3mf = false;
+    // Objects created from files that carry color information.
+    std::vector<ImportedObjectColors> colored_objects;
 };
 
 struct ImportOptions {

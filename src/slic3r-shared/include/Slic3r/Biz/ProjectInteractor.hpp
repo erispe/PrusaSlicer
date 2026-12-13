@@ -32,6 +32,8 @@
 #include "Slic3r/Biz/PhysicalPrinter/PhysicalPrinterInteractor.hpp"
 #include "Slic3r/Biz/ExportDestination/ExportDestinationInteractor.hpp"
 #include "Slic3r/Biz/IUndoProvider.hpp"
+#include "Slic3r/Biz/ObjColorMapping.hpp"
+#include "Slic3r/Biz/FileLoadingLogic.hpp"
 #include "Slic3r/Biz/Connect/ConnectMessageHandler.hpp"
 #include "Slic3r/Biz/BackupStore.hpp"
 #include "Slic3r/Biz/MatDb/MatDbInteractor.hpp"
@@ -490,6 +492,25 @@ public:
         const std::vector<unsigned int>& removed_virtual_extruder_ids
     );
 
+    /**
+     * @brief Paints a volume with the extruders whose colors are closest to the colors of its source model.
+     *
+     * The palette is made of the physical extruders and the virtual extruders of the printer, or only of
+     * the ones in selected_extruder_ids. A volume that was painted before loses its multi-material painting.
+     *
+     * @param volume_ref  The volume to paint, object_id and volume_id are used.
+     * @param face_colors One color per triangle of the volume's mesh, e.g. from load_obj_with_colors().
+     * @param selected_extruder_ids 1-based ids (physical or virtual) to limit the palette to, all when not set.
+     * @return How many painted triangles each extruder got, or an error message when nothing was painted.
+     */
+    tl::expected<std::map<unsigned int, size_t>, std::string> assign_model_colors_to_extruders(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id,
+        const Domain::ElementRef& volume_ref,
+        const std::vector<ObjFaceColor>& face_colors,
+        const std::optional<std::vector<unsigned int>>& selected_extruder_ids = std::nullopt
+    );
+
     IUndoProvider& undo_provider() {
         return *ASSERT_VAL(m_undo_provider);
     }
@@ -833,6 +854,13 @@ private:
     FileOpen::FileLoadResult handle_file_load_job_exception(std::exception_ptr eptr);
 
 private:
+    /// Paints the objects created by an import from the colors of their files, and tells the user about problems.
+    void assign_imported_colors(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id,
+        const FileLoadingLogic::ImportToSceneResult& import_result
+    );
+
     struct Selection
     {
         Domain::SelectionId project_id{Domain::INVALID_ID};

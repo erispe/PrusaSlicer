@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <concepts>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -472,6 +473,21 @@ public:
     // Set facet of the mesh to a given state. Only works for original triangles.
     void set_facet(int facet_idx, TriangleStateType state);
 
+    using StateAtPointFn = std::function<TriangleStateType(const Vec3f& point)>;
+
+    /**
+     * @brief Paints an original facet by a function of the position on it, splitting the facet where the state changes.
+     *
+     * The facet is sampled at its corners, edge midpoints and centroid. Where all samples agree it becomes a
+     * single leaf, otherwise it is split along its edges longer than max_edge_length and the parts are
+     * examined the same way. Replaces any previous painting of the facet.
+     *
+     * @param facet_idx       Index of a facet of the original mesh.
+     * @param state_at        State for a point on the facet, in mesh coordinates.
+     * @param max_edge_length Triangles with all edges up to this length are not split further. Same unit as the mesh.
+     */
+    void paint_facet_by_function(int facet_idx, const StateAtPointFn& state_at, float max_edge_length);
+
     // Remap triangle states according to the given mapping. Merges split
     // triangles whose children end up with identical states after remapping.
     void remap_states(const std::map<TriangleStateType, TriangleStateType>& remap);
@@ -662,6 +678,7 @@ protected:
 private:
     bool select_triangle(int facet_idx, TriangleStateType type, bool triangle_splitting);
     bool select_triangle_recursive(int facet_idx, const Domain::Index3 &neighbors, TriangleStateType type, bool triangle_splitting);
+    void paint_recursive(int facet_idx, const Domain::Index3 &neighbors, const StateAtPointFn& state_at, int depth);
     void undivide_triangle(int facet_idx);
     void split_triangle(int facet_idx, const Domain::Index3 &neighbors);
     bool remove_useless_children(int facet_idx); // No hidden meaning. Triangles are meant.

@@ -1,9 +1,10 @@
 #ifndef slic3r_Format_objparser_hpp_
 #define slic3r_Format_objparser_hpp_
 
+#include <istream>
+#include <map>
 #include <string>
 #include <vector>
-#include <istream>
 
 namespace ObjParser {
 
@@ -80,6 +81,10 @@ struct ObjData {
 
 	// x, y, z, w
 	std::vector<float>				coordinates;
+	// r, g, b per vertex (parallel to coordinates, 3 floats per vertex), taken from "v x y z r g b" lines.
+	// Empty if the file has no vertex colors. Vertices without a color hold -1 in all three components.
+	// Values are stored as found in the file (usually 0..1, some exporters write 0..255).
+	std::vector<float>				colors;
 	// u, v, w
 	std::vector<float>				textureCoordinates;
 	// x, y, z
@@ -96,6 +101,24 @@ struct ObjData {
 	// List of faces, delimited by an ObjVertex with all members set to -1.
 	std::vector<ObjVertex>			vertices;
 };
+
+// Material from a Wavefront .mtl file. Only the properties relevant for color mapping are kept.
+struct MtlMaterial
+{
+	std::string name;
+	// Diffuse color "Kd r g b", as found in the file (usually 0..1).
+	bool		has_kd = false;
+	float		kd[3]  = { 0.f, 0.f, 0.f };
+	// Diffuse texture "map_Kd"; kept so that callers can warn about textured materials.
+	std::string map_kd;
+};
+
+// Materials by name, as defined by "newmtl".
+using MtlData = std::map<std::string, MtlMaterial>;
+
+// Parses a .mtl file, adding materials into data. Returns false if the file cannot be opened.
+extern bool mtlparse(const char *path, MtlData &data);
+extern bool mtlparse(std::istream &stream, MtlData &data);
 
 extern bool objparse(const char *path, ObjData &data);
 extern bool objparse(std::istream &stream, ObjData &data);

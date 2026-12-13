@@ -1270,6 +1270,8 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/Biz/Format/SVG.hpp
         src/Slic3r/Biz/Format/SVG.cpp
         src/Slic3r/Biz/Format/OBJ.cpp
+        include/Slic3r/Biz/ObjColorMapping.hpp
+        src/Slic3r/Biz/ObjColorMapping.cpp
         include/Slic3r/Biz/Format/OBJ.hpp
         src/Slic3r/Biz/Format/objparser.cpp
         src/Slic3r/Biz/Format/objparser.hpp
@@ -1858,6 +1860,8 @@ if(SLIC3R_BUILD_TESTS)
             test/Slic3r/Biz/PresetUpdater/TestPresetUpdaterListener.cpp
 
             test/Slic3r/Biz/Format/3MFTests.cpp
+            test/Slic3r/Biz/Format/OBJTests.cpp
+            test/Slic3r/Biz/ObjColorMappingTests.cpp
             test/Slic3r/Biz/Format/STEPTests.cpp
 
             test/Slic3r/Biz/BundleCacheTests.cpp

@@ -730,8 +730,17 @@ static tl::expected<ImportedFileData, FileLoadError> read_data_from_file(
     const bool is_svg = boost::algorithm::iends_with(path_str, ".svg");
     const bool is_step = boost::algorithm::iends_with(path_str, ".step") ||
                          boost::algorithm::iends_with(path_str, ".stp");
-    if (is_stl || is_obj) {
-        auto loaded_mesh = is_stl ? Biz::load_stl(path_str) : Biz::load_obj(path_str);
+    if (is_obj) {
+        auto loaded_obj = Biz::load_obj_with_colors(path_str);
+        if (loaded_obj) {
+            ret.mesh        = std::move(loaded_obj->mesh);
+            ret.face_colors = std::move(loaded_obj->face_colors);
+            ret.warnings    = std::move(loaded_obj->warnings);
+            return ret;
+        }
+        return tl::make_unexpected(FileLoadError::error(loaded_obj.error()));
+    } else if (is_stl) {
+        auto loaded_mesh = Biz::load_stl(path_str);
         if (loaded_mesh) {
             Domain::TriangleMesh mesh = loaded_mesh.value();
             ret.mesh                  = mesh;
@@ -1231,6 +1240,14 @@ ImportToSceneResult add_imported_files_to_scene(
                 file_data.file_name,
                 volume_source_from_file_data(file_data)
             );
+            if (! file_data.face_colors.empty() && ! new_instances.empty()) {
+                result.colored_objects.push_back(
+                    {new_instances.front(),
+                     file_data.file_name,
+                     std::move(file_data.face_colors),
+                     std::move(file_data.warnings)}
+                );
+            }
         } else if (file_data.model) {
             Domain::Model& model = file_data.model.value();
             if (model.objects.size() == 1 && model.objects.front()->instances.empty()) {

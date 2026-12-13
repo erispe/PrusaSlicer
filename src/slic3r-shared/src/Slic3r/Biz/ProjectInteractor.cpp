@@ -23,6 +23,8 @@
 #include "Slic3r/Biz/Scene/BedFactory.hpp"
 #include "Slic3r/Biz/Algorithms/Point.hpp"
 #include "Slic3r/Biz/Algorithms/TriangleSelector.hpp"
+#include "Slic3r/Biz/Algorithms/ColorMatch.hpp"
+#include "Slic3r/Biz/Algorithms/FacetsAnnotation.hpp"
 #include "Slic3r/Biz/Utils/SetDiff.hpp"
 #include "Slic3r/Domain/ModelVolume.hpp"
 #include "Slic3r/Domain/TriangleSelector.hpp"
@@ -867,6 +869,109 @@ void ProjectInteractor::on_virtual_extruders_changed(
     }
 }
 
+void ProjectInteractor::assign_imported_colors(
+    SelectionId project_id,
+    SelectionId config_container_id,
+    const FileLoadingLogic::ImportToSceneResult& import_result
+)
+{
+    std::string problems;
+    for (const FileLoadingLogic::ImportedObjectColors& colored : import_result.colored_objects) {
+        const Project* project = m_workbench.find_project_by_id(project_id);
+        const ModelObject* object = project ? project->find_object_by_id(colored.instance.object_id) : nullptr;
+        if (object == nullptr || object->volumes.empty()) {
+            continue;
+        }
+
+        std::string file_problems;
+        for (const std::string& warning : colored.warnings) {
+            file_problems += "\n- " + warning;
+        }
+
+        const Domain::ElementRef volume_ref{colored.instance.object_id, 0, object->volumes.front()->id().id};
+        const auto assigned = assign_model_colors_to_extruders(
+            project_id,
+            config_container_id,
+            volume_ref,
+            colored.face_colors
+        );
+        if (assigned) {
+            SPDLOG_INFO(
+                "Assigned the colors of {} to extruders, {} extruders used",
+                colored.file_name,
+                assigned->size()
+            );
+        } else {
+            file_problems += "\n- " + assigned.error();
+        }
+
+        if (! file_problems.empty()) {
+            problems += (problems.empty() ? "" : "\n\n") + colored.file_name + ":" + file_problems;
+        }
+    }
+
+    if (! problems.empty() && m_dialog_provider != nullptr) {
+        m_dialog_provider->show_warning_dialog(problems, _u8L("Model colors"));
+    }
+}
+
+tl::expected<std::map<unsigned int, size_t>, std::string> ProjectInteractor::assign_model_colors_to_extruders(
+    SelectionId project_id,
+    SelectionId config_container_id,
+    const Domain::ElementRef& volume_ref,
+    const std::vector<ObjFaceColor>& face_colors,
+    const std::optional<std::vector<unsigned int>>& selected_extruder_ids
+)
+{
+    Project* project = m_workbench.find_project_by_id(project_id);
+    if (project == nullptr) {
+        return tl::make_unexpected(_u8L("Project not found."));
+    }
+    const ConfigContainer* config_container = project->find_config_container(config_container_id);
+    if (config_container == nullptr) {
+        return tl::make_unexpected(_u8L("Printer not found."));
+    }
+
+    // The palette: all physical extruders and all virtual extruders of the printer.
+    const std::vector<Domain::ColorRGB> physical_colors =
+        m_project_settings_interactor.get_colors(project_id, config_container_id);
+    std::vector<Algorithms::ColorMatch::PaletteEntry> palette = Algorithms::ColorMatch::build_palette(
+        physical_colors,
+        config_container->virtual_extruders(),
+        selected_extruder_ids
+    );
+    if (palette.size() < 2) {
+        return tl::make_unexpected(_u8L(
+            "At least two extruders are needed to assign model colors."
+        ));
+    }
+
+    const Algorithms::ColorMatch::ColorMapper mapper(std::move(palette));
+
+    std::optional<std::string> error;
+    std::map<unsigned int, size_t> leaves_per_extruder;
+    m_scene_interactor.modify_facets_annotations(
+        {volume_ref},
+        Domain::FacetsAnnotationKind::MultiMaterial,
+        [&](const Domain::ElementRef&, ModelVolume& volume)
+        {
+            if (volume.mesh().its.indices.size() != face_colors.size()) {
+                error = _u8L("The model no longer matches the colors of the imported file.");
+                return false;
+            }
+            Algorithms::FacetsAnnotation::ColorPaintingResult painting =
+                paint_obj_colors(volume.mesh(), face_colors, mapper);
+            leaves_per_extruder = std::move(painting.leaves_per_extruder);
+            volume.mm_segmentation_facets.set_data(std::move(painting.data));
+            return true;
+        }
+    );
+    if (error) {
+        return tl::make_unexpected(*error);
+    }
+    return leaves_per_extruder;
+}
+
 tl::expected<void, std::string> ProjectInteractor::apply_virtual_extruders(
     SelectionId project_id,
     SelectionId config_container_id,
@@ -1445,6 +1550,9 @@ void ProjectInteractor::load_models_to_project(
         if (import_result.instances.empty()) {
             return FileOpen::FileLoadResult::Failed;
         }
+
+        // Done before the undo snapshot of arrange_added_instances(), so that painting is part of adding the object.
+        this->assign_imported_colors(project_id, bed.config_container_id, import_result);
 
         if (!temporary_sources) {
             set_project_dir(project_id, first_path);
