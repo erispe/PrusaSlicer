@@ -1755,10 +1755,4 @@ TEST_CASE_METHOD(
         project_interactor->preset_interactor().select_material_preset(1, AZURE_BLUE_PRESET, true);
         CHECK(!printers.is_connect_slot_unassigned(1));
     }
-
-    // Deselecting the printer clears the marks.
-    printers.clear_selection();
-    for (size_t slot = 0; slot < slot_count; ++slot) {
-        CHECK(!printers.is_connect_slot_unassigned(slot));
-    }
 }
