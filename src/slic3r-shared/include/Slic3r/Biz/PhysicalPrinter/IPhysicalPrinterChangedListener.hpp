@@ -17,6 +17,9 @@ public:
 
     /// Fired when data of the selected printer changed, e.g. state of a Connect printer.
     virtual void on_selected_physical_printer_updated() {}
+
+    /// Fired after the filaments of a Connect printer were synchronized to the material slots.
+    virtual void on_connect_materials_synced() {}
 };
 
 } // namespace Slic3r::Biz::PhysicalPrinter

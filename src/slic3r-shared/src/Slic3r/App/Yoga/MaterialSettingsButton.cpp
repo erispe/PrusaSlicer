@@ -267,11 +267,27 @@ void MaterialSettingsButton::on_view_will_be_removed()
 
 void MaterialSettingsButton::set_material_name(const std::string& name, bool is_modified)
 {
-    m_material_name->set_text(name);
-    m_material_name->set_text_color(
-        m_theme->color_imgui(is_modified ? Platform::Color::AccentTertiary : Platform::Color::Text)
-    );
-    set_tooltip(name);
+    m_material_modified = is_modified;
+    if (m_material_name == nullptr || m_spool_name == nullptr) {
+        return; // the row is still being built
+    }
+    // The last filament sync found nothing assigned to this slot on the printer: the material is
+    // a leftover, so it is marked with an asterisk and dimmed.
+    const bool unassigned =
+        m_project_interactor.physical_printer_interactor().is_connect_slot_unassigned(m_index);
+    m_material_name->set_text(unassigned ? name + " *" : name);
+    ImColor color =
+        m_theme->color_imgui(is_modified ? Platform::Color::AccentTertiary : Platform::Color::Text);
+    ImColor spool_color = m_theme->color_imgui(Platform::Color::Text);
+    if (unassigned) {
+        constexpr float dimmed_alpha = 0.55f;
+        color.Value.w *= dimmed_alpha;
+        spool_color.Value.w *= dimmed_alpha;
+    }
+    m_material_name->set_text_color(color);
+    m_spool_name->set_text_color(spool_color);
+    // TRN Tooltip of a material slot that has no filament assigned on the Connect printer.
+    set_tooltip(unassigned ? name + "\n" + _u8L("No filament is assigned to this slot on the printer, so it was not synced.") : name);
 }
 
 void MaterialSettingsButton::refresh_label_color()
@@ -305,6 +321,12 @@ void MaterialSettingsButton::update_cog_visibility()
 void MaterialSettingsButton::on_selected_physical_printer_changed()
 {
     update_nozzle_button_state();
+    set_material_name(m_material_preset_name, m_material_modified);
+}
+
+void MaterialSettingsButton::on_connect_materials_synced()
+{
+    set_material_name(m_material_preset_name, m_material_modified);
 }
 
 void MaterialSettingsButton::update_nozzle_button_state()

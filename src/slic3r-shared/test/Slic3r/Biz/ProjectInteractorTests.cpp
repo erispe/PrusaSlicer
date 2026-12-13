@@ -1725,3 +1725,40 @@ TEST_CASE_METHOD(
     CHECK(item.preset_matches[0].rank == item.preset_matches[1].rank);
     CHECK(item.preset_matches.front().preset_id == selected_material_id(0));
 }
+
+TEST_CASE_METHOD(
+    ConnectSelectPrinterFixture,
+    "Set as current in Connect marks the slots without a filament on the printer",
+    "[ProjectInteractor][PhysicalPrinter]"
+)
+{
+    open_test_matdb();
+    const Slic3r::Domain::Preset::HwPrinterConfig hw_config = current_hw_config();
+    const size_t slot_count = hw_config.material_slot_count();
+    REQUIRE(slot_count >= 1);
+    auto& printers = physical_printers();
+
+    const std::string uuid = "c0ffee00-0000-0000-0000-000000000001";
+    add_connect_printer(uuid, hw_config);
+    set_connect_material(0, azure_blue_material(AZURE_BLUE_UUID));
+    select_from_connect(uuid, [&] { return printers.selected_uuid() == uuid; });
+
+    CHECK(errors.empty());
+    CHECK(!printers.is_connect_slot_unassigned(0));
+    for (size_t slot = 1; slot < slot_count; ++slot) {
+        CHECK(printers.is_connect_slot_unassigned(slot));
+    }
+
+    if (slot_count > 1) {
+        // Another material preset in the slot is a decision of the user, so the mark goes away.
+        REQUIRE(selected_material_id(1) != AZURE_BLUE_PRESET);
+        project_interactor->preset_interactor().select_material_preset(1, AZURE_BLUE_PRESET, true);
+        CHECK(!printers.is_connect_slot_unassigned(1));
+    }
+
+    // Deselecting the printer clears the marks.
+    printers.clear_selection();
+    for (size_t slot = 0; slot < slot_count; ++slot) {
+        CHECK(!printers.is_connect_slot_unassigned(slot));
+    }
+}

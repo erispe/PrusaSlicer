@@ -150,6 +150,7 @@ bool PhysicalPrinterInteractor::can_be_selected_at(size_t index) const
 bool PhysicalPrinterInteractor::apply_selection(const std::string& uuid, bool apply_hw_config)
 {
     const PhysicalPrinterConfig physical_printer = printer_config_at(index_of(uuid));
+    m_unassigned_connect_slots.clear();
 
     // Hw config can be missing for Connect printers with incomplete data
     if (apply_hw_config && physical_printer.hw_config.has_value()) {
@@ -258,6 +259,7 @@ void PhysicalPrinterInteractor::clear_selection()
         return;
     }
     m_selected_uuid.clear();
+    m_unassigned_connect_slots.clear();
     this->invoke_listeners<IPhysicalPrinterChangedListener>(
         [](auto* listener) { listener->on_selected_physical_printer_changed(); }
     );
@@ -410,10 +412,16 @@ void PhysicalPrinterInteractor::sync_connect_materials(
 {
     std::vector<std::string> colors(materials.size());
     std::vector<std::string> warnings;
+    m_unassigned_connect_slots.clear();
+    const auto& selected_materials = m_preset_interactor.selected_printer_preset().materials;
     for (size_t slot = 0; slot < materials.size(); ++slot) {
         const Preset::ConnectMaterial& material = materials[slot];
         if (material.type.empty() && !material.matdb_material.has_value()) {
-            continue; // nothing loaded in this slot
+            // Nothing loaded in this slot, it keeps its material and is marked in the UI.
+            if (slot < selected_materials.size()) {
+                m_unassigned_connect_slots[slot] = selected_materials[slot].id;
+            }
+            continue;
         }
         const std::string previous_matdb_uuid = slot < previous_matdb_uuids.size()
             ? previous_matdb_uuids[slot]
@@ -455,6 +463,19 @@ void PhysicalPrinterInteractor::sync_connect_materials(
     for (const std::string& warning : warnings) {
         m_printer_preset_selector.warn(warning);
     }
+    this->invoke_listeners<IPhysicalPrinterChangedListener>(
+        [](auto* listener) { listener->on_connect_materials_synced(); }
+    );
+}
+
+bool PhysicalPrinterInteractor::is_connect_slot_unassigned(size_t slot) const
+{
+    const auto it = m_unassigned_connect_slots.find(slot);
+    if (it == m_unassigned_connect_slots.end()) {
+        return false;
+    }
+    const auto& materials = m_preset_interactor.selected_printer_preset().materials;
+    return slot < materials.size() && materials[slot].id == it->second;
 }
 
 bool PhysicalPrinterInteractor::create_or_save_physical_printer(

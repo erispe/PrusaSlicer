@@ -71,6 +71,7 @@ public:
     void on_preset_bundles_reloaded() override;
 
     void on_selected_physical_printer_changed() override;
+    void on_connect_materials_synced() override;
 
 protected:
     void on_data_update() override;
@@ -110,6 +111,7 @@ private:
     Biz::ProjectInteractor& m_project_interactor;
 
     std::string m_material_preset_name{};
+    bool m_material_modified{false};
     bool m_nozzle_changeable{true};
 };
 

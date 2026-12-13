@@ -18,6 +18,7 @@
 
 #include <string>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -127,6 +128,13 @@ public:
         const std::vector<Preset::ConnectMaterial>& materials,
         const std::vector<std::string>& previous_matdb_uuids = {}
     );
+
+    /**
+     * @brief True when the last filament sync found no filament assigned to the slot on the
+     * printer, so the slot still holds an older material. Turns false once the slot gets another
+     * material preset, and after the next sync or printer switch.
+     */
+    bool is_connect_slot_unassigned(size_t slot) const;
 
     /**
      * @note Also selects this printer
@@ -267,6 +275,9 @@ private:
     Domain::SelectionId m_current_container_id{0};
 
     std::string m_selected_uuid;
+    /// Slots without a filament on the Connect printer at the last sync, with the id of their
+    /// material preset at that time.
+    std::map<size_t, std::string> m_unassigned_connect_slots;
     bool m_explicit_selection{false};
     std::string m_last_used_uuid;
 
