@@ -309,6 +309,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/ConfigSettingsDialog.cpp
         include/Slic3r/App/PreferencesDialog.hpp
         src/Slic3r/App/PreferencesDialog.cpp
+        include/Slic3r/App/ExtruderPickerDialog.hpp
+        src/Slic3r/App/ExtruderPickerDialog.cpp
         include/Slic3r/App/NumberEntryDialog.hpp
         src/Slic3r/App/NumberEntryDialog.cpp
         include/Slic3r/App/Mouse3D/Mouse3DController.hpp

@@ -140,6 +140,14 @@ public:
         DialogButtons buttons    = AcceptRejectCancelButtons
     ) override;
 
+    void pick_extruders(
+        const std::string& title,
+        const std::string& text,
+        std::vector<ExtruderChoice> extruders,
+        FnExtrudersPicked fn_picked,
+        FnCancelled fn_cancelled = nullptr
+    ) override;
+
     void input_number(
         const std::string& title,
         const std::string& text,

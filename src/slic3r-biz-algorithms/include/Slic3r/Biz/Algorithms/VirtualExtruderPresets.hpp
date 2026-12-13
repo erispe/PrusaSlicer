@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "Slic3r/Domain/VirtualExtruder.hpp"
+
 namespace Slic3r::Biz::Algorithms::VirtualExtruderPresets {
 
 struct PhysicalExtruderSlot
@@ -27,6 +29,16 @@ struct BlendPreset
 };
 
 using BlendPresets = std::vector<BlendPreset>;
+
+/**
+ * @brief The virtual extruder (blend) with the given id that the preset describes.
+ */
+Domain::VirtualExtruder make_virtual_extruder(unsigned int id, const BlendPreset& preset);
+
+/**
+ * @brief Whether the virtual extruder is a blend of exactly the preset's extruders and ratios.
+ */
+bool is_same_blend(const Domain::VirtualExtruder& virtual_extruder, const BlendPreset& preset);
 
 /**
  * @brief Perceptual color of a recipe.

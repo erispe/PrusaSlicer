@@ -278,3 +278,128 @@ SCENARIO("Painting facets by colors that vary across them", "[colormatch][painti
         THEN("it stays unpainted") { REQUIRE(result.leaves_per_extruder.empty()); }
     }
 }
+
+SCENARIO("Planning a palette with blends that are not in the project yet", "[colormatch][palette]")
+{
+    using Biz::Algorithms::VirtualExtruderPresets::BlendPreset;
+    const std::vector<ColorRGB> physical = {ColorRGB::RED(), ColorRGB::BLUE(), ColorRGB::WHITE(), ColorRGB::BLACK()};
+
+    const BlendPreset red_white{{1, 3}, {50, 50}};
+    const BlendPreset blue_white{{2, 3}, {50, 50}};
+    const BlendPreset red_blue_white{{1, 2, 3}, {34, 33, 33}};
+
+    GIVEN("no virtual extruders in the project")
+    {
+        const auto plan = plan_palette(physical, {}, std::nullopt, {red_white, blue_white}, 5, {});
+        REQUIRE(plan.has_value());
+
+        THEN("new blends get consecutive ids after the physical extruders and join the palette")
+        {
+            REQUIRE(plan->new_virtual_extruders.size() == 2);
+            REQUIRE(plan->new_virtual_extruders[0].id == 5);
+            REQUIRE(plan->new_virtual_extruders[1].id == 6);
+            REQUIRE(plan->palette.size() == 6);
+            REQUIRE(plan->palette[4].extruder_id == 5);
+            REQUIRE(plan->palette[5].extruder_id == 6);
+        }
+        THEN("a blend has the components and the predicted color of its recipe")
+        {
+            const auto& blend = plan->new_virtual_extruders[0];
+            REQUIRE(blend.components.size() == 2);
+            REQUIRE(blend.components[0].extruder_id == 1);
+            REQUIRE(blend.components[0].ratio == Approx(0.5));
+            // Red mixed with white is lighter than red and not blue.
+            REQUIRE(plan->palette[4].color.r() > plan->palette[4].color.b());
+            REQUIRE(plan->palette[4].color.g() > 0.1f);
+        }
+    }
+    GIVEN("reserved and existing ids")
+    {
+        Domain::VirtualExtruder existing;
+        existing.id         = 6;
+        existing.components = {{3, 0.5}, {4, 0.5}};
+        const auto plan = plan_palette(physical, {existing}, std::nullopt, {red_white, blue_white}, 5, {5, 8});
+        REQUIRE(plan.has_value());
+        THEN("they are skipped")
+        {
+            REQUIRE(plan->new_virtual_extruders.size() == 2);
+            REQUIRE(plan->new_virtual_extruders[0].id == 7);
+            REQUIRE(plan->new_virtual_extruders[1].id == 9);
+        }
+    }
+    GIVEN("a blend that the project has already")
+    {
+        Domain::VirtualExtruder existing;
+        existing.id         = 5;
+        existing.components = {{3, 0.5}, {1, 0.5}};  // red + white in another order
+        const auto plan = plan_palette(physical, {existing}, std::vector<unsigned int>{1}, {red_white}, 6, {});
+        REQUIRE(plan.has_value());
+        THEN("no duplicate is created, the existing extruder is used")
+        {
+            REQUIRE(plan->new_virtual_extruders.empty());
+            REQUIRE(plan->palette.size() == 2);  // physical 1 and the existing blend 5
+            REQUIRE(plan->palette[1].extruder_id == 5);
+        }
+    }
+    GIVEN("the same new blend listed twice")
+    {
+        const auto plan = plan_palette(physical, {}, std::nullopt, {red_white, red_white}, 5, {});
+        REQUIRE(plan.has_value());
+        THEN("it is added once") { REQUIRE(plan->new_virtual_extruders.size() == 1); }
+    }
+    GIVEN("only some physical extruders selected, as when excluding colors loaded on the printer")
+    {
+        const auto plan = plan_palette(physical, {}, std::vector<unsigned int>{3, 4}, {red_blue_white}, 5, {});
+        REQUIRE(plan.has_value());
+        THEN("excluded physical extruders are not in the palette, but blends keep their components")
+        {
+            REQUIRE(plan->palette.size() == 3);
+            REQUIRE(plan->palette[0].extruder_id == 3);
+            REQUIRE(plan->palette[1].extruder_id == 4);
+            REQUIRE(plan->palette[2].extruder_id == 5);
+        }
+    }
+    GIVEN("a plan where only one new blend ends up painted")
+    {
+        const auto plan = plan_palette(physical, {}, std::nullopt, {red_white, blue_white}, 5, {});
+        REQUIRE(plan.has_value());
+        const auto used = used_new_virtual_extruders(*plan, {{1, 100}, {6, 40}});
+        THEN("only that blend is to be created")
+        {
+            REQUIRE(used.size() == 1);
+            REQUIRE(used[0].id == 6);
+        }
+    }
+    GIVEN("more blends than painting can number")
+    {
+        // 300 different three-color recipes.
+        std::vector<BlendPreset> many;
+        for (int a = 1; a < 40 && many.size() < 300; ++a)
+            for (int b = 1; b < 40 && many.size() < 300; ++b)
+                many.push_back({{1, 2, 3}, {a, b, 100 - a - b}});
+        const auto plan = plan_palette(physical, {}, std::nullopt, many, 5, {});
+        THEN("planning fails with an error instead of using ids that cannot be painted")
+        {
+            REQUIRE_FALSE(plan.has_value());
+        }
+    }
+}
+
+SCENARIO("Excluding physical extruders also excludes the blends that use them", "[colormatch][palette]")
+{
+    Domain::VirtualExtruder red_white;
+    red_white.id         = 5;
+    red_white.components = {{1, 0.5}, {3, 0.5}};
+    Domain::VirtualExtruder blue_black;
+    blue_black.id         = 6;
+    blue_black.components = {{2, 0.5}, {4, 0.5}};
+    Domain::VirtualExtruder red_black;
+    red_black.id         = 7;
+    red_black.components = {{1, 0.5}, {4, 0.5}};
+    const Domain::VirtualExtruders blends{red_white, blue_black, red_black};
+
+    REQUIRE(palette_ids_for_physical_choice({1, 3}, blends) == std::vector<unsigned int>{1, 3, 5});
+    REQUIRE(palette_ids_for_physical_choice({1, 2, 3, 4}, blends) == std::vector<unsigned int>{1, 2, 3, 4, 5, 6, 7});
+    REQUIRE(palette_ids_for_physical_choice({2}, blends) == std::vector<unsigned int>{2});
+    REQUIRE(palette_ids_for_physical_choice({}, blends).empty());
+}

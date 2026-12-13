@@ -872,7 +872,71 @@ void ProjectInteractor::on_virtual_extruders_changed(
 void ProjectInteractor::assign_colors_to_volumes(
     SelectionId project_id,
     SelectionId config_container_id,
-    const std::vector<VolumeColors>& volumes
+    const std::vector<VolumeColors>& volumes,
+    ExtruderPrompt prompt
+)
+{
+    if (volumes.empty()) {
+        return;
+    }
+
+    const Project* project = m_workbench.find_project_by_id(project_id);
+    const ConfigContainer* config_container = project ? project->find_config_container(config_container_id) : nullptr;
+    if (config_container == nullptr || m_extruder_chooser == nullptr) {
+        this->paint_volumes_from_colors(project_id, config_container_id, volumes, std::nullopt);
+        return;
+    }
+
+    const std::vector<Domain::ColorRGB> physical_colors =
+        m_project_settings_interactor.get_colors(project_id, config_container_id);
+    if (physical_colors.size() < 2) {
+        // Nothing to choose from, painting reports the problem.
+        this->paint_volumes_from_colors(project_id, config_container_id, volumes, std::nullopt);
+        return;
+    }
+
+    // A choice made before is kept for reloads, as long as the printer has the extruders it names.
+    const auto still_valid = [&](const std::vector<unsigned int>& choice)
+    {
+        return std::all_of(choice.begin(), choice.end(),
+                           [&](unsigned int id) { return id >= 1 && id <= physical_colors.size(); });
+    };
+    if (prompt == ExtruderPrompt::IfNotRemembered && m_remembered_extruder_choice
+        && still_valid(*m_remembered_extruder_choice)) {
+        this->paint_volumes_from_colors(project_id, config_container_id, volumes, m_remembered_extruder_choice);
+        return;
+    }
+
+    std::vector<ExtruderOption> options;
+    for (size_t i = 0; i < physical_colors.size(); ++i) {
+        const unsigned int id = static_cast<unsigned int>(i + 1);
+        const bool selected = ! m_remembered_extruder_choice || ! still_valid(*m_remembered_extruder_choice)
+            || std::find(m_remembered_extruder_choice->begin(), m_remembered_extruder_choice->end(), id)
+                != m_remembered_extruder_choice->end();
+        const auto& materials = config_container->selected_preset().materials;
+        options.push_back({id, physical_colors[i], selected, i < materials.size() ? materials[i].name : std::string{}});
+    }
+
+    // The answer comes later, so the painting is a separate undo step.
+    m_extruder_chooser(
+        std::move(options),
+        [this, project_id, config_container_id, volumes](std::optional<std::vector<unsigned int>> chosen)
+        {
+            if (! chosen) {
+                return;
+            }
+            m_remembered_extruder_choice = *chosen;
+            this->paint_volumes_from_colors(project_id, config_container_id, volumes, chosen);
+            this->undo_provider().take_snapshot(UndoSnapshotType::MMPaintingStroke);
+        }
+    );
+}
+
+void ProjectInteractor::paint_volumes_from_colors(
+    SelectionId project_id,
+    SelectionId config_container_id,
+    const std::vector<VolumeColors>& volumes,
+    const std::optional<std::vector<unsigned int>>& chosen_physical_ids
 )
 {
     std::string problems;
@@ -892,11 +956,25 @@ void ProjectInteractor::assign_colors_to_volumes(
             colored.volume.object_id,
             0,
             colored.volume.has_volume() ? colored.volume.volume_id : object->volumes.front()->id().id};
+        ModelColorOptions options;
+        if (chosen_physical_ids) {
+            // Excluding a physical extruder excludes the blends that use it too.
+            const Project* current_project = m_workbench.find_project_by_id(project_id);
+            const ConfigContainer* container =
+                current_project ? current_project->find_config_container(config_container_id) : nullptr;
+            if (container != nullptr) {
+                options.selected_extruder_ids = Algorithms::ColorMatch::palette_ids_for_physical_choice(
+                    *chosen_physical_ids,
+                    container->virtual_extruders()
+                );
+            }
+        }
         const auto assigned = assign_model_colors_to_extruders(
             project_id,
             config_container_id,
             volume_ref,
-            colored.face_colors
+            colored.face_colors,
+            options
         );
         if (assigned) {
             SPDLOG_INFO(
@@ -923,7 +1001,7 @@ tl::expected<std::map<unsigned int, size_t>, std::string> ProjectInteractor::ass
     SelectionId config_container_id,
     const Domain::ElementRef& volume_ref,
     const std::vector<ObjFaceColor>& face_colors,
-    const std::optional<std::vector<unsigned int>>& selected_extruder_ids
+    const ModelColorOptions& options
 )
 {
     Project* project = m_workbench.find_project_by_id(project_id);
@@ -935,24 +1013,51 @@ tl::expected<std::map<unsigned int, size_t>, std::string> ProjectInteractor::ass
         return tl::make_unexpected(_u8L("Printer not found."));
     }
 
-    // The palette: all physical extruders and all virtual extruders of the printer.
+    if (project->find_volume_by_id(volume_ref.object_id, volume_ref.volume_id) == nullptr) {
+        return tl::make_unexpected(_u8L("The model to paint was not found."));
+    }
+
+    // Facet states are numbered project wide, so new blends must not reuse an id of any printer.
+    std::set<unsigned int> reserved_ids;
+    unsigned int max_physical_slot_count = 0;
+    for (const std::unique_ptr<ConfigContainer>& container : project->config_containers()) {
+        for (const VirtualExtruder& definition : container->virtual_extruders()) {
+            reserved_ids.insert(definition.id);
+        }
+        if (container->print_technology() == PrinterTechnology::FFF) {
+            max_physical_slot_count = std::max(
+                max_physical_slot_count,
+                static_cast<unsigned int>(container->selected_preset().hw_config.material_slot_count())
+            );
+        }
+    }
     const std::vector<Domain::ColorRGB> physical_colors =
         m_project_settings_interactor.get_colors(project_id, config_container_id);
-    std::vector<Algorithms::ColorMatch::PaletteEntry> palette = Algorithms::ColorMatch::build_palette(
+    const unsigned int first_free_id =
+        std::max<unsigned int>(static_cast<unsigned int>(physical_colors.size()), max_physical_slot_count) + 1;
+
+    tl::expected<Algorithms::ColorMatch::PalettePlan, std::string> plan = Algorithms::ColorMatch::plan_palette(
         physical_colors,
         config_container->virtual_extruders(),
-        selected_extruder_ids
+        options.selected_extruder_ids,
+        options.new_blends,
+        first_free_id,
+        reserved_ids
     );
-    if (palette.size() < 2) {
+    if (! plan) {
+        return tl::make_unexpected(_u8L(plan.error()));
+    }
+    if (plan->palette.size() < 2) {
         return tl::make_unexpected(_u8L(
             "At least two extruders are needed to assign model colors."
         ));
     }
 
-    const Algorithms::ColorMatch::ColorMapper mapper(std::move(palette));
+    const Algorithms::ColorMatch::ColorMapper mapper(plan->palette);
 
     std::optional<std::string> error;
     std::map<unsigned int, size_t> leaves_per_extruder;
+    Algorithms::FacetsAnnotation::ColorPaintingResult painting;
     m_scene_interactor.modify_facets_annotations(
         {volume_ref},
         Domain::FacetsAnnotationKind::MultiMaterial,
@@ -962,15 +1067,26 @@ tl::expected<std::map<unsigned int, size_t>, std::string> ProjectInteractor::ass
                 error = _u8L("The model no longer matches the colors of the imported file.");
                 return false;
             }
-            Algorithms::FacetsAnnotation::ColorPaintingResult painting =
-                paint_obj_colors(volume.mesh(), face_colors, mapper);
-            leaves_per_extruder = std::move(painting.leaves_per_extruder);
+            painting = paint_obj_colors(volume.mesh(), face_colors, mapper, options.source);
+            leaves_per_extruder = painting.leaves_per_extruder;
             volume.mm_segmentation_facets.set_data(std::move(painting.data));
             return true;
         }
     );
     if (error) {
         return tl::make_unexpected(*error);
+    }
+
+    // Only the blends that something was painted with become virtual extruders of the project.
+    const VirtualExtruders used_blends = Algorithms::ColorMatch::used_new_virtual_extruders(*plan, leaves_per_extruder);
+    if (! used_blends.empty()) {
+        VirtualExtruders all_virtual_extruders = config_container->virtual_extruders();
+        all_virtual_extruders.insert(all_virtual_extruders.end(), used_blends.begin(), used_blends.end());
+        const tl::expected<void, std::string> applied =
+            this->apply_virtual_extruders(project_id, config_container_id, all_virtual_extruders, {});
+        if (! applied) {
+            return tl::make_unexpected(applied.error());
+        }
     }
     return leaves_per_extruder;
 }

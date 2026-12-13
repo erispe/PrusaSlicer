@@ -1292,6 +1292,10 @@ void SceneInteractor::modify_facets_annotations(
             project.find_volume_by_id(volume_ref.object_id, volume_ref.volume_id);
 
         ASSERT(model_object != nullptr);
+        if (model_volume == nullptr) {
+            // The volume is gone, e.g. it got a new id when its mesh was replaced.
+            continue;
+        }
 
         const bool modified{modifier(volume_ref, *model_volume)};
         for (const ModelInstance* model_instance : model_object->instances) {

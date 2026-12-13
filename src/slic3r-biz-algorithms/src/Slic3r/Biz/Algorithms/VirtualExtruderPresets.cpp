@@ -4,6 +4,8 @@
 
 #include <prusa_fdm_mixer/prusa_fdm_mixer.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <optional>
 #include <utility>
@@ -148,6 +150,35 @@ double perceptual_distance(const PerceptualColor& lhs, const PerceptualColor& rh
         prusa_fdm_mixer::LAB{lhs.lightness, lhs.a, lhs.b},
         prusa_fdm_mixer::LAB{rhs.lightness, rhs.a, rhs.b}
     );
+}
+
+Domain::VirtualExtruder make_virtual_extruder(unsigned int id, const BlendPreset& preset)
+{
+    Domain::VirtualExtruder virtual_extruder;
+    virtual_extruder.id = id;
+    for (size_t i = 0; i < preset.extruder_ids_1based.size(); ++i) {
+        virtual_extruder.components.push_back(
+            {preset.extruder_ids_1based.at(i), static_cast<double>(preset.ratios_percent.at(i)) / 100.0}
+        );
+    }
+    return virtual_extruder;
+}
+
+bool is_same_blend(const Domain::VirtualExtruder& virtual_extruder, const BlendPreset& preset)
+{
+    if (virtual_extruder.gradient.has_value()
+        || virtual_extruder.components.size() != preset.extruder_ids_1based.size())
+        return false;
+
+    // Same extruders with the same ratios, in any order.
+    std::vector<std::pair<unsigned int, int>> mine, theirs;
+    for (const Domain::VirtualExtruderComponent& component : virtual_extruder.components)
+        mine.emplace_back(component.extruder_id, static_cast<int>(std::lround(component.ratio * 100.0)));
+    for (size_t i = 0; i < preset.extruder_ids_1based.size(); ++i)
+        theirs.emplace_back(preset.extruder_ids_1based.at(i), preset.ratios_percent.at(i));
+    std::sort(mine.begin(), mine.end());
+    std::sort(theirs.begin(), theirs.end());
+    return mine == theirs;
 }
 
 } // namespace Slic3r::Biz::Algorithms::VirtualExtruderPresets

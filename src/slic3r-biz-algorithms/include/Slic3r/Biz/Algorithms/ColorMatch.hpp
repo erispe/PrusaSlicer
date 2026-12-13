@@ -2,10 +2,16 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
+#include <tl/expected.hpp>
+
+#include "Slic3r/Biz/Algorithms/VirtualExtruderPresets.hpp"
 #include "Slic3r/Domain/Color.hpp"
 #include "Slic3r/Domain/VirtualExtruder.hpp"
 
@@ -50,6 +56,64 @@ std::vector<PaletteEntry> build_palette(
     const std::vector<Domain::ColorRGB>& physical_colors_0based,
     const Domain::VirtualExtruders& virtual_extruders,
     const std::optional<std::vector<unsigned int>>& selected_ids = std::nullopt
+);
+
+/// Highest extruder id that painting can store (TriangleStateType holds 0..254).
+inline constexpr unsigned int MAX_PAINTABLE_EXTRUDER_ID = 254;
+
+/**
+ * @brief The palette for matching colors, with blends that do not exist in the project yet.
+ */
+struct PalettePlan
+{
+    std::vector<PaletteEntry> palette;
+    /// Virtual extruders for the new blends that were added to the palette, with their ids already assigned.
+    /// They are only worth creating in the project if something gets painted with them.
+    Domain::VirtualExtruders new_virtual_extruders;
+};
+
+/**
+ * @brief Builds a palette from chosen physical and virtual extruders plus blends not in the project yet.
+ *
+ * Each new blend gets a free virtual extruder id, and its color is the predicted mix of its components.
+ * A blend that equals an existing virtual extruder is not added again, the existing one is used instead.
+ *
+ * @param selected_ids  1-based ids of the physical and existing virtual extruders to use, all if not set.
+ * @param new_blends    Blends to add to the palette, e.g. the tiles chosen in the blend grid.
+ * @param first_free_id Lowest id to give to a new blend.
+ * @param reserved_ids  Ids that must not be given out, e.g. the virtual extruders of other printers.
+ * @return The plan, or an error if the blends need more ids than painting can store.
+ */
+tl::expected<PalettePlan, std::string> plan_palette(
+    const std::vector<Domain::ColorRGB>& physical_colors_0based,
+    const Domain::VirtualExtruders& existing_virtual_extruders,
+    const std::optional<std::vector<unsigned int>>& selected_ids,
+    const std::vector<VirtualExtruderPresets::BlendPreset>& new_blends,
+    unsigned int first_free_id,
+    const std::set<unsigned int>& reserved_ids
+);
+
+/**
+ * @brief Palette ids for a choice of physical extruders: the chosen ones plus every virtual extruder
+ *        that only needs chosen physical extruders.
+ *
+ * Excluding a physical extruder therefore also excludes the blends and gradients that use it.
+ *
+ * @param chosen_physical_ids_1based The physical extruders to keep.
+ */
+std::vector<unsigned int> palette_ids_for_physical_choice(
+    const std::vector<unsigned int>& chosen_physical_ids_1based,
+    const Domain::VirtualExtruders& virtual_extruders
+);
+
+/**
+ * @brief The new virtual extruders of the plan that something was painted with.
+ *
+ * @param leaves_per_extruder Painted triangles per extruder id, as returned by painting.
+ */
+Domain::VirtualExtruders used_new_virtual_extruders(
+    const PalettePlan& plan,
+    const std::map<unsigned int, size_t>& leaves_per_extruder
 );
 
 /**

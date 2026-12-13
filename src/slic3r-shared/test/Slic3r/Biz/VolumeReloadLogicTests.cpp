@@ -186,6 +186,12 @@ TEST_CASE_METHOD(
         REQUIRE(colors.volume.object_id == instances.front().object_id);
         REQUIRE(colors.face_colors.size() == 12);
         REQUIRE(colors.face_colors.front().vertex.has_value());
+        // A reloaded volume gets a new id, the colors have to point at the volume that exists now.
+        REQUIRE(colors.volume.has_volume());
+        REQUIRE(
+            project_interactor.selected_project().find_volume_by_id(colors.volume.object_id, colors.volume.volume_id)
+            != nullptr
+        );
     }
 
     THEN("assigning them paints the volume again, when the printer has several extruders")
@@ -208,6 +214,43 @@ TEST_CASE_METHOD(
         } else {
             // The default test printer has a single extruder, so there is no palette to paint with.
             WARN("The test printer has fewer than two extruders, repainting was not checked");
+        }
+    }
+
+    THEN("with several extruders, the chosen ones are used for painting")
+    {
+        auto& settings = project_interactor.project_settings_interactor();
+        settings.set_colors_from_connect(
+            project_interactor.selected_project_id(),
+            project_interactor.selected_config_container_id(),
+            {"#FF0000", "#0000FF", "#FFFFFF", "#000000"}
+        );
+        const auto colors = settings.get_colors(
+            project_interactor.selected_project_id(),
+            project_interactor.selected_config_container_id()
+        );
+        if (colors.size() >= 4) {
+            // The user answers the question about the extruders with the first and the second.
+            project_interactor.set_extruder_chooser(
+                [](std::vector<ProjectInteractor::ExtruderOption> options,
+                   ProjectInteractor::ExtruderChoiceDone done)
+                {
+                    REQUIRE(options.size() == 4);
+                    done(std::vector<unsigned int>{1, 2});
+                }
+            );
+            project_interactor.assign_colors_to_volumes(
+                project_interactor.selected_project_id(),
+                project_interactor.selected_config_container_id(),
+                result.volume_colors
+            );
+
+            const ModelObject* object =
+                project_interactor.selected_project().find_object_by_id(instances.front().object_id);
+            REQUIRE(object != nullptr);
+            CHECK(object->volumes.front()->is_mm_painted());
+        } else {
+            WARN("The test printer cannot have four extruder colors, painting was not checked");
         }
     }
 

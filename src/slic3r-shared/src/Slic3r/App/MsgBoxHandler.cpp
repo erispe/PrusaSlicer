@@ -8,6 +8,7 @@
 #include "Slic3r/App/Yoga/LayoutButton.hpp"
 #include "Slic3r/App/Yoga/InputTextField.hpp"
 #include "Slic3r/App/Yoga/RootItem.hpp"
+#include "Slic3r/App/ExtruderPickerDialog.hpp"
 #include "Slic3r/App/NumberEntryDialog.hpp"
 #include "Slic3r/App/OpenFiles/OpenFilesDialog.hpp"
 
@@ -258,6 +259,25 @@ void MsgBoxHandler::input_text(
         buttons,
         m_navigator,
         multiline
+    );
+}
+
+void MsgBoxHandler::pick_extruders(
+    const std::string& title,
+    const std::string& text,
+    std::vector<ExtruderChoice> extruders,
+    FnExtrudersPicked fn_picked,
+    FnCancelled fn_cancelled
+)
+{
+    ASSERT(!m_current_modal, "There is already modal window opened");
+    m_current_modal = m_root_item.emplace_back<ExtruderPickerDialog>(
+        title,
+        text,
+        std::move(extruders),
+        std::move(fn_picked),
+        std::move(fn_cancelled),
+        m_navigator
     );
 }
 

@@ -174,6 +174,93 @@ std::vector<PaletteEntry> build_palette(
     return palette;
 }
 
+tl::expected<PalettePlan, std::string> plan_palette(
+    const std::vector<Domain::ColorRGB>& physical_colors_0based,
+    const Domain::VirtualExtruders& existing_virtual_extruders,
+    const std::optional<std::vector<unsigned int>>& selected_ids,
+    const std::vector<VirtualExtruderPresets::BlendPreset>& new_blends,
+    unsigned int first_free_id,
+    const std::set<unsigned int>& reserved_ids
+)
+{
+    PalettePlan plan;
+    plan.palette = build_palette(physical_colors_0based, existing_virtual_extruders, selected_ids);
+
+    auto in_palette = [&](unsigned int id) {
+        return std::any_of(plan.palette.begin(), plan.palette.end(),
+                           [id](const PaletteEntry& entry) { return entry.extruder_id == id; });
+    };
+
+    std::set<unsigned int> taken = reserved_ids;
+    for (const Domain::VirtualExtruder& existing : existing_virtual_extruders)
+        taken.insert(existing.id);
+    unsigned int next_id = first_free_id;
+
+    for (const VirtualExtruderPresets::BlendPreset& blend : new_blends) {
+        // A blend the project already has is used through the existing virtual extruder.
+        const auto existing = std::find_if(existing_virtual_extruders.begin(), existing_virtual_extruders.end(),
+            [&](const Domain::VirtualExtruder& v) { return VirtualExtruderPresets::is_same_blend(v, blend); });
+        if (existing != existing_virtual_extruders.end()) {
+            if (! in_palette(existing->id)) {
+                if (auto color = VirtualExtruder::effective_color(*existing, physical_colors_0based))
+                    plan.palette.push_back({existing->id, *color});
+            }
+            continue;
+        }
+
+        // The same blend listed twice is added once.
+        const bool duplicate = std::any_of(plan.new_virtual_extruders.begin(), plan.new_virtual_extruders.end(),
+            [&](const Domain::VirtualExtruder& v) { return VirtualExtruderPresets::is_same_blend(v, blend); });
+        if (duplicate)
+            continue;
+
+        while (taken.contains(next_id))
+            ++next_id;
+        if (next_id > MAX_PAINTABLE_EXTRUDER_ID)
+            return tl::make_unexpected(std::string("Too many extruders: painting can only use extruder numbers up to 254."));
+
+        Domain::VirtualExtruder virtual_extruder = VirtualExtruderPresets::make_virtual_extruder(next_id, blend);
+        taken.insert(next_id);
+        if (auto color = VirtualExtruder::effective_color(virtual_extruder, physical_colors_0based)) {
+            plan.palette.push_back({next_id, *color});
+            plan.new_virtual_extruders.push_back(std::move(virtual_extruder));
+        }
+    }
+    return plan;
+}
+
+std::vector<unsigned int> palette_ids_for_physical_choice(
+    const std::vector<unsigned int>& chosen_physical_ids_1based,
+    const Domain::VirtualExtruders& virtual_extruders
+)
+{
+    const std::set<unsigned int> chosen(chosen_physical_ids_1based.begin(), chosen_physical_ids_1based.end());
+    std::vector<unsigned int> ids(chosen.begin(), chosen.end());
+    for (const Domain::VirtualExtruder& virtual_extruder : virtual_extruders) {
+        const std::vector<unsigned int> needed =
+            VirtualExtruder::expand_virtual_extruders_1based({virtual_extruder.id}, virtual_extruders);
+        const bool all_chosen = ! needed.empty()
+            && std::all_of(needed.begin(), needed.end(), [&](unsigned int id) { return chosen.contains(id); });
+        if (all_chosen)
+            ids.push_back(virtual_extruder.id);
+    }
+    return ids;
+}
+
+Domain::VirtualExtruders used_new_virtual_extruders(
+    const PalettePlan& plan,
+    const std::map<unsigned int, size_t>& leaves_per_extruder
+)
+{
+    Domain::VirtualExtruders used;
+    for (const Domain::VirtualExtruder& virtual_extruder : plan.new_virtual_extruders) {
+        if (const auto it = leaves_per_extruder.find(virtual_extruder.id);
+            it != leaves_per_extruder.end() && it->second > 0)
+            used.push_back(virtual_extruder);
+    }
+    return used;
+}
+
 ColorMapper::ColorMapper(std::vector<PaletteEntry> palette) : m_palette(std::move(palette))
 {
     assert(! m_palette.empty());

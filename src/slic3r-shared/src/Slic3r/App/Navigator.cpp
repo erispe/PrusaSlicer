@@ -266,6 +266,24 @@ void Navigator::yes_no_cancel(
     set_modal_dialog(ModalDialog::MsgBox);
 }
 
+void Navigator::pick_extruders(
+    const std::string& title,
+    const std::string& text,
+    std::vector<ExtruderChoice> extruders,
+    FnExtrudersPicked fn_picked,
+    FnCancelled fn_cancelled
+)
+{
+    current_render_module()->msg_box_handler()->pick_extruders(
+        title,
+        text,
+        std::move(extruders),
+        std::move(fn_picked),
+        std::move(fn_cancelled)
+    );
+    set_modal_dialog(ModalDialog::MsgBox);
+}
+
 void Navigator::input_number(
     const std::string& title,
     const std::string& text,

@@ -3,12 +3,26 @@
 #include "Slic3r/Domain/Color.hpp"
 
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace Slic3r::App {
+
+/// One extruder offered by IMsgBoxProvider::pick_extruders().
+struct ExtruderChoice
+{
+    unsigned int extruder_id_1based{1};
+    Domain::ColorRGB color;
+    bool selected{true};
+    /// Name of the material profile loaded in the extruder, shown in its tooltip.
+    std::string material_name;
+};
 
 class IMsgBoxProvider
 {
 public:
+    using FnExtrudersPicked = std::function<void(const std::vector<unsigned int>& extruder_ids_1based)>;
+
     using FnColorPicked    = std::function<void(const Domain::ColorRGB& color)>;
     using FnAcceptedText   = std::function<void(const std::string& text)>;
     using FnAcceptedNumber = std::function<void(int number)>;
@@ -62,6 +76,20 @@ public:
         FnAcceptedNumber fn_accepted_number = nullptr,
         FnCancelled fn_cancelled            = nullptr,
         DialogButtons buttons               = AcceptCancelButtons
+    ) = 0;
+
+    /**
+     * @brief Asks which of the extruders to use, with a toggle button for each.
+     *
+     * @param fn_picked    Called with the ids of the toggled-on extruders when the user accepts.
+     * @param fn_cancelled Called when the user closes the dialog without accepting.
+     */
+    virtual void pick_extruders(
+        const std::string& title,
+        const std::string& text,
+        std::vector<ExtruderChoice> extruders,
+        FnExtrudersPicked fn_picked,
+        FnCancelled fn_cancelled = nullptr
     ) = 0;
 };
 

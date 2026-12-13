@@ -4,6 +4,7 @@
 #include "Slic3r/Biz/DataObserver.hpp"
 
 #include <functional>
+#include <string>
 
 namespace Slic3r::App::Yoga {
 class LambdaItem;
@@ -18,6 +19,8 @@ struct ExtruderFilterData
     unsigned int extruder_id_1based{1};
     ImColor color{0x80, 0x80, 0x80};
     bool enabled{true};
+    /// Shown when hovering the button, a default text is used if empty.
+    std::string tooltip;
 };
 
 /**

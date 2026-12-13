@@ -32,6 +32,7 @@
 #include "Slic3r/Biz/PhysicalPrinter/PhysicalPrinterInteractor.hpp"
 #include "Slic3r/Biz/ExportDestination/ExportDestinationInteractor.hpp"
 #include "Slic3r/Biz/IUndoProvider.hpp"
+#include "Slic3r/Biz/Algorithms/VirtualExtruderPresets.hpp"
 #include "Slic3r/Biz/ObjColorMapping.hpp"
 #include "Slic3r/Biz/FileLoadingLogic.hpp"
 #include "Slic3r/Biz/Connect/ConnectMessageHandler.hpp"
@@ -39,6 +40,7 @@
 #include "Slic3r/Biz/MatDb/MatDbInteractor.hpp"
 #include "Slic3r/Biz/FileOpen/FileOpeningInteractor.hpp"
 
+#include <functional>
 #include <set>
 
 namespace Slic3r::Domain {
@@ -492,15 +494,26 @@ public:
         const std::vector<unsigned int>& removed_virtual_extruder_ids
     );
 
+    /// Options of assign_model_colors_to_extruders().
+    struct ModelColorOptions
+    {
+        /// Which kind of color of the model to use, by default the material color of a face if it has one.
+        std::optional<ObjColorSource> source;
+        /// 1-based ids (physical or virtual) to limit the palette to, all when not set.
+        std::optional<std::vector<unsigned int>> selected_extruder_ids;
+        /// Blends to add to the palette that are not virtual extruders of the project yet. Only the ones
+        /// that end up painted are added to the project as new virtual extruders.
+        std::vector<Algorithms::VirtualExtruderPresets::BlendPreset> new_blends;
+    };
+
     /**
      * @brief Paints a volume with the extruders whose colors are closest to the colors of its source model.
      *
-     * The palette is made of the physical extruders and the virtual extruders of the printer, or only of
-     * the ones in selected_extruder_ids. A volume that was painted before loses its multi-material painting.
+     * The palette is made of the physical extruders and the virtual extruders of the printer, limited by
+     * the options, plus the new blends. A volume that was painted before loses its multi-material painting.
      *
      * @param volume_ref  The volume to paint, object_id and volume_id are used.
      * @param face_colors One color per triangle of the volume's mesh, e.g. from load_obj_with_colors().
-     * @param selected_extruder_ids 1-based ids (physical or virtual) to limit the palette to, all when not set.
      * @return How many painted triangles each extruder got, or an error message when nothing was painted.
      */
     tl::expected<std::map<unsigned int, size_t>, std::string> assign_model_colors_to_extruders(
@@ -508,8 +521,15 @@ public:
         Domain::SelectionId config_container_id,
         const Domain::ElementRef& volume_ref,
         const std::vector<ObjFaceColor>& face_colors,
-        const std::optional<std::vector<unsigned int>>& selected_extruder_ids = std::nullopt
+        const ModelColorOptions& options = {}
     );
+
+    /// Whether to ask which extruders to use when the user has chosen already.
+    enum class ExtruderPrompt
+    {
+        Always,           ///< e.g. importing a file
+        IfNotRemembered,  ///< e.g. reloading a file, reuses the last choice
+    };
 
     /**
      * @brief Paints volumes from the colors read from their source files, and tells the user about problems.
@@ -520,8 +540,25 @@ public:
     void assign_colors_to_volumes(
         Domain::SelectionId project_id,
         Domain::SelectionId config_container_id,
-        const std::vector<VolumeColors>& volumes
+        const std::vector<VolumeColors>& volumes,
+        ExtruderPrompt prompt = ExtruderPrompt::Always
     );
+
+    /// A physical extruder the user can include in or exclude from the palette.
+    struct ExtruderOption
+    {
+        unsigned int extruder_id_1based{1};
+        Domain::ColorRGB color;
+        bool selected{true};
+        /// Name of the material profile loaded in the extruder, empty if unknown.
+        std::string material_name;
+    };
+    using ExtruderChoiceDone = std::function<void(std::optional<std::vector<unsigned int>> chosen)>;
+    /// Asks the user which physical extruders to paint with, calls done later: with the chosen ids, or
+    /// with nothing if cancelled. Not set where there is no UI, then all extruders are used.
+    using ExtruderChooser = std::function<void(std::vector<ExtruderOption> options, ExtruderChoiceDone done)>;
+
+    void set_extruder_chooser(ExtruderChooser chooser) { m_extruder_chooser = std::move(chooser); }
 
     IUndoProvider& undo_provider() {
         return *ASSERT_VAL(m_undo_provider);
@@ -866,6 +903,17 @@ private:
     FileOpen::FileLoadResult handle_file_load_job_exception(std::exception_ptr eptr);
 
 private:
+    /// Paints the volumes, limited to the chosen physical extruders (and the blends made of them) if set.
+    void paint_volumes_from_colors(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id,
+        const std::vector<VolumeColors>& volumes,
+        const std::optional<std::vector<unsigned int>>& chosen_physical_ids
+    );
+
+    ExtruderChooser m_extruder_chooser;
+    std::optional<std::vector<unsigned int>> m_remembered_extruder_choice;
+
     struct Selection
     {
         Domain::SelectionId project_id{Domain::INVALID_ID};

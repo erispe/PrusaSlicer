@@ -187,7 +187,29 @@ MenuCommandRegistrar::MenuCommandRegistrar(
     m_navigator(navigator),
     m_project_saver(project_saver),
     m_clipboard_interactor(m_project_interactor.clipboard_interactor())
-{}
+{
+    // Models with their own colors are painted with the extruders the user picks here.
+    m_project_interactor.set_extruder_chooser(
+        [&navigator](
+            std::vector<Biz::ProjectInteractor::ExtruderOption> options,
+            Biz::ProjectInteractor::ExtruderChoiceDone done
+        )
+        {
+            std::vector<ExtruderChoice> choices;
+            choices.reserve(options.size());
+            for (const auto& option : options) {
+                choices.push_back({option.extruder_id_1based, option.color, option.selected, option.material_name});
+            }
+            navigator.pick_extruders(
+                Biz::_u8L("Model colors"),
+                Biz::_u8L("This model has its own colors. Choose the extruders that may be used to paint them."),
+                std::move(choices),
+                [done](const std::vector<unsigned int>& picked) { done(picked); },
+                [done]() { done(std::nullopt); }
+            );
+        }
+    );
+}
 
 void MenuCommandRegistrar::register_top_bar_menus(Lua::PluginSystem* plugin_system)
 {
@@ -1479,7 +1501,8 @@ void MenuCommandRegistrar::reload_selection_from_disk()
         m_project_interactor.assign_colors_to_volumes(
             m_project_interactor.selected_project_id(),
             m_project_interactor.selected_config_container_id(),
-            reload_result.volume_colors
+            reload_result.volume_colors,
+            Biz::ProjectInteractor::ExtruderPrompt::IfNotRemembered
         );
         m_project_interactor.undo_provider().take_snapshot(Biz::UndoSnapshotType::ReloadFromDisk);
     }

@@ -87,11 +87,12 @@ tl::expected<void, std::string> replace_volume_from_file(
 
     SceneInteractor::VolumeMeshReplacements replacements;
     replacements.push_back(std::move(replacement));
-    scene_interactor.change_volume_meshes(std::move(replacements));
+    // The volume gets a new id when its mesh is replaced, the painting has to find it by the new one.
+    const ElementRefs changed_volumes = scene_interactor.change_volume_meshes(std::move(replacements));
 
-    if (file_colors) {
+    if (file_colors && changed_volumes.size() == 1) {
         volume_colors->push_back(
-            {volume_element,
+            {changed_volumes.front(),
              new_file_path.filename().string(),
              std::move(file_colors->face_colors),
              std::move(file_colors->warnings)}
@@ -371,6 +372,7 @@ ReloadFromDiskResult reload_selection(
     ReloadFromDiskResult result;
     SceneInteractor::VolumeMeshReplacements replacements;
     std::vector<VolumeColors> reloaded_colors;
+    std::vector<size_t> replacement_indices;
     for (const boost::filesystem::path& input_path : input_paths) {
         tl::expected<Model, std::string> loaded_model =
             FileLoadingLogic::read_model_from_file(input_path.string(), dialog_provider);
@@ -431,6 +433,8 @@ ReloadFromDiskResult reload_selection(
 
             replacements.push_back(std::move(replacement));
             if (file_colors) {
+                // Index of the replacement, the new id of the volume is known after the change.
+                replacement_indices.push_back(replacements.size() - 1);
                 reloaded_colors.push_back(
                     {reloadable_volume.element,
                      input_path.filename().string(),
@@ -442,9 +446,15 @@ ReloadFromDiskResult reload_selection(
     }
 
     if (!replacements.empty()) {
-        result.changed_volume_count =
-            scene_interactor.change_volume_meshes(std::move(replacements)).size();
-        result.volume_colors = std::move(reloaded_colors);
+        // The volumes get new ids when their meshes are replaced, in the order of the replacements.
+        const ElementRefs changed_volumes = scene_interactor.change_volume_meshes(std::move(replacements));
+        result.changed_volume_count       = changed_volumes.size();
+        for (size_t i = 0; i < reloaded_colors.size(); ++i) {
+            if (replacement_indices[i] < changed_volumes.size()) {
+                reloaded_colors[i].volume = changed_volumes[replacement_indices[i]];
+                result.volume_colors.push_back(std::move(reloaded_colors[i]));
+            }
+        }
     }
 
     // Files the user substituted can only be applied as a replace.
