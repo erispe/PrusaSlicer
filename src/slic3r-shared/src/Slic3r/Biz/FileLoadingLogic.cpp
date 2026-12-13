@@ -1242,7 +1242,7 @@ ImportToSceneResult add_imported_files_to_scene(
             );
             if (! file_data.face_colors.empty() && ! new_instances.empty()) {
                 result.colored_objects.push_back(
-                    {new_instances.front(),
+                    {Domain::ElementRef{new_instances.front().object_id},
                      file_data.file_name,
                      std::move(file_data.face_colors),
                      std::move(file_data.warnings)}
@@ -1359,6 +1359,16 @@ read_model_from_file(const std::string& input_file, IMessageDialogProvider* dial
     }
 
     return model;
+}
+
+std::optional<FileColors> read_file_colors(const std::string& input_file)
+{
+    if (! boost::algorithm::iends_with(input_file, ".obj"))
+        return std::nullopt;
+    auto loaded = Biz::load_obj_with_colors(input_file);
+    if (! loaded || loaded->face_colors.empty())
+        return std::nullopt;
+    return FileColors{std::move(loaded->face_colors), std::move(loaded->warnings)};
 }
 
 void apply_unit_conversion_from_source(TriangleMesh& mesh, const ModelVolume::Source& source)

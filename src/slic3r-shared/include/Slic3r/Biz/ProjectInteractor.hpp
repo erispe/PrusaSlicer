@@ -511,6 +511,18 @@ public:
         const std::optional<std::vector<unsigned int>>& selected_extruder_ids = std::nullopt
     );
 
+    /**
+     * @brief Paints volumes from the colors read from their source files, and tells the user about problems.
+     *
+     * Used after an import and after reloading volumes from disk. Each volume gets the extruders closest to
+     * its colors, see assign_model_colors_to_extruders().
+     */
+    void assign_colors_to_volumes(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id,
+        const std::vector<VolumeColors>& volumes
+    );
+
     IUndoProvider& undo_provider() {
         return *ASSERT_VAL(m_undo_provider);
     }
@@ -854,13 +866,6 @@ private:
     FileOpen::FileLoadResult handle_file_load_job_exception(std::exception_ptr eptr);
 
 private:
-    /// Paints the objects created by an import from the colors of their files, and tells the user about problems.
-    void assign_imported_colors(
-        Domain::SelectionId project_id,
-        Domain::SelectionId config_container_id,
-        const FileLoadingLogic::ImportToSceneResult& import_result
-    );
-
     struct Selection
     {
         Domain::SelectionId project_id{Domain::INVALID_ID};

@@ -1392,11 +1392,13 @@ void MenuCommandRegistrar::replace_selected_volume_with_stl()
             return;
         }
 
+        std::vector<VolumeColors> volume_colors;
         const tl::expected<void, std::string> replace_result =
             VolumeReloadLogic::replace_selected_volume(
                 file_paths.front(),
                 m_project_interactor.scene_interactor(),
-                &AppServices::instance().dialog_manager()
+                &AppServices::instance().dialog_manager(),
+                &volume_colors
             );
 
         if (!replace_result) {
@@ -1408,6 +1410,12 @@ void MenuCommandRegistrar::replace_selected_volume_with_stl()
             return;
         }
 
+        // Replacing the mesh removed the painting, so paint it again from the colors of the new file.
+        m_project_interactor.assign_colors_to_volumes(
+            m_project_interactor.selected_project_id(),
+            m_project_interactor.selected_config_container_id(),
+            volume_colors
+        );
         m_project_interactor.undo_provider().take_snapshot(UndoSnapshotType::ReplaceWithStl);
     };
 
@@ -1467,6 +1475,12 @@ void MenuCommandRegistrar::reload_selection_from_disk()
     }
 
     if (reload_result.changed_volume_count > 0) {
+        // Reloading the meshes removed their painting, so paint it again from the colors of the files.
+        m_project_interactor.assign_colors_to_volumes(
+            m_project_interactor.selected_project_id(),
+            m_project_interactor.selected_config_container_id(),
+            reload_result.volume_colors
+        );
         m_project_interactor.undo_provider().take_snapshot(Biz::UndoSnapshotType::ReloadFromDisk);
     }
 }

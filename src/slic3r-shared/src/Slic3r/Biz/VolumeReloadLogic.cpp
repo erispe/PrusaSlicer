@@ -38,7 +38,8 @@ tl::expected<void, std::string> replace_volume_from_file(
     const boost::filesystem::path& new_file_path,
     const Project& project,
     SceneInteractor& scene_interactor,
-    IMessageDialogProvider* dialog_provider
+    IMessageDialogProvider* dialog_provider,
+    std::vector<VolumeColors>* volume_colors = nullptr
 )
 {
     tl::expected<Model, std::string> loaded_model =
@@ -79,9 +80,23 @@ tl::expected<void, std::string> replace_volume_from_file(
         .new_name = new_volume.name.empty() ? new_file_path.filename().string() : new_volume.name
     };
 
+    std::optional<FileLoadingLogic::FileColors> file_colors;
+    if (volume_colors != nullptr) {
+        file_colors = FileLoadingLogic::read_file_colors(new_file_path.string());
+    }
+
     SceneInteractor::VolumeMeshReplacements replacements;
     replacements.push_back(std::move(replacement));
     scene_interactor.change_volume_meshes(std::move(replacements));
+
+    if (file_colors) {
+        volume_colors->push_back(
+            {volume_element,
+             new_file_path.filename().string(),
+             std::move(file_colors->face_colors),
+             std::move(file_colors->warnings)}
+        );
+    }
 
     const ModelObject* object = project.find_object_by_id(volume_element.object_id);
     if (object != nullptr && object->volumes.size() == 1) {
@@ -301,7 +316,8 @@ std::string proposed_replace_file_name(const SceneInteractor& scene_interactor)
 tl::expected<void, std::string> replace_selected_volume(
     const boost::filesystem::path& new_file_path,
     SceneInteractor& scene_interactor,
-    IMessageDialogProvider* dialog_provider
+    IMessageDialogProvider* dialog_provider,
+    std::vector<VolumeColors>* volume_colors
 )
 {
     const ElementRefs volume_refs = scene_interactor.selected_volumes();
@@ -314,7 +330,8 @@ tl::expected<void, std::string> replace_selected_volume(
         new_file_path,
         scene_interactor.selected_project(),
         scene_interactor,
-        dialog_provider
+        dialog_provider,
+        volume_colors
     );
 }
 
@@ -353,6 +370,7 @@ ReloadFromDiskResult reload_selection(
 
     ReloadFromDiskResult result;
     SceneInteractor::VolumeMeshReplacements replacements;
+    std::vector<VolumeColors> reloaded_colors;
     for (const boost::filesystem::path& input_path : input_paths) {
         tl::expected<Model, std::string> loaded_model =
             FileLoadingLogic::read_model_from_file(input_path.string(), dialog_provider);
@@ -360,6 +378,8 @@ ReloadFromDiskResult reload_selection(
             result.failed_volume_names.push_back(input_path.filename().string());
             continue;
         }
+        const std::optional<FileLoadingLogic::FileColors> file_colors =
+            FileLoadingLogic::read_file_colors(input_path.string());
 
         for (const ReloadableVolume& reloadable_volume : reloadable_volumes) {
             if (reloadable_volume.resolved_path != input_path) {
@@ -410,12 +430,21 @@ ReloadFromDiskResult reload_selection(
             };
 
             replacements.push_back(std::move(replacement));
+            if (file_colors) {
+                reloaded_colors.push_back(
+                    {reloadable_volume.element,
+                     input_path.filename().string(),
+                     file_colors->face_colors,
+                     file_colors->warnings}
+                );
+            }
         }
     }
 
     if (!replacements.empty()) {
         result.changed_volume_count =
             scene_interactor.change_volume_meshes(std::move(replacements)).size();
+        result.volume_colors = std::move(reloaded_colors);
     }
 
     // Files the user substituted can only be applied as a replace.
@@ -434,7 +463,8 @@ ReloadFromDiskResult reload_selection(
                 replace_request.replacement_path,
                 project,
                 scene_interactor,
-                dialog_provider
+                dialog_provider,
+                &result.volume_colors
             );
 
             if (replace_result) {

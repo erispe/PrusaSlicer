@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <string>
@@ -10,9 +11,14 @@
 #include "Slic3r/Biz/Format/objparser.hpp"
 
 using namespace Slic3r;
-using Source = Biz::ObjFaceColor::Source;
 
 namespace {
+
+// Color of one corner of a face, by default the one painting would use.
+Biz::ObjRgb8 corner(const Biz::ObjFaceColor& face, int k, std::optional<Biz::ObjColorSource> source = std::nullopt)
+{
+    return (*face.corners(source))[k];
+}
 
 // Unit cube made of six quads; quad i becomes triangles 2i and 2i + 1.
 const char* CUBE_GEOMETRY =
@@ -167,10 +173,10 @@ SCENARIO("Loading an OBJ with material colors", "[obj]")
             REQUIRE(result->face_colors.size() == 12);
             for (size_t i = 0; i < 12; ++i) {
                 const auto& fc = result->face_colors[i];
-                REQUIRE(fc.source == Source::Material);
+                REQUIRE(fc.material.has_value());
                 const Biz::ObjRgb8 expected = i < 6 ? Biz::ObjRgb8{255, 0, 0} : Biz::ObjRgb8{0, 0, 255};
-                for (const auto& corner : fc.corners)
-                    REQUIRE(corner == expected);
+                for (int k = 0; k < 3; ++k)
+                    REQUIRE(corner(fc, k) == expected);
             }
             REQUIRE(result->warnings.empty());
         }
@@ -207,7 +213,7 @@ SCENARIO("Loading an OBJ with material colors", "[obj]")
         THEN("Kd is still used and the texture is flagged in the warnings")
         {
             REQUIRE(result->face_colors.size() == 12);
-            REQUIRE(result->face_colors[0].corners[0] == Biz::ObjRgb8{204, 102, 51});
+            REQUIRE(corner(result->face_colors[0], 0) == Biz::ObjRgb8{204, 102, 51});
             REQUIRE(result->warnings.size() == 1);
         }
     }
@@ -231,13 +237,13 @@ SCENARIO("Loading an OBJ with vertex colors", "[obj]")
             // First quad is "f 1 4 3 2" -> vertices red(1), white(4), blue(3), green(2).
             const auto& t0 = result->face_colors[0];
             const auto& t1 = result->face_colors[1];
-            REQUIRE(t0.source == Source::Vertex);
-            REQUIRE(t0.corners[0] == Biz::ObjRgb8{255, 0, 0});
-            REQUIRE(t0.corners[1] == Biz::ObjRgb8{255, 255, 255});
-            REQUIRE(t0.corners[2] == Biz::ObjRgb8{0, 0, 255});
-            REQUIRE(t1.corners[0] == Biz::ObjRgb8{255, 0, 0});
-            REQUIRE(t1.corners[1] == Biz::ObjRgb8{0, 0, 255});
-            REQUIRE(t1.corners[2] == Biz::ObjRgb8{0, 255, 0});
+            REQUIRE(t0.vertex.has_value());
+            REQUIRE(corner(t0, 0) == Biz::ObjRgb8{255, 0, 0});
+            REQUIRE(corner(t0, 1) == Biz::ObjRgb8{255, 255, 255});
+            REQUIRE(corner(t0, 2) == Biz::ObjRgb8{0, 0, 255});
+            REQUIRE(corner(t1, 0) == Biz::ObjRgb8{255, 0, 0});
+            REQUIRE(corner(t1, 1) == Biz::ObjRgb8{0, 0, 255});
+            REQUIRE(corner(t1, 2) == Biz::ObjRgb8{0, 255, 0});
         }
     }
     GIVEN("an inside-out cube whose vertex colors encode the position")
@@ -260,7 +266,7 @@ SCENARIO("Loading an OBJ with vertex colors", "[obj]")
             for (size_t f = 0; f < result->face_colors.size(); ++f) {
                 for (int k = 0; k < 3; ++k) {
                     const auto& v = result->mesh.its.vertices[result->mesh.its.indices[f][k]];
-                    const auto& c = result->face_colors[f].corners[k];
+                    const auto c = corner(result->face_colors[f], k);
                     REQUIRE(c == Biz::ObjRgb8{std::uint8_t(v.x() * 255), std::uint8_t(v.y() * 255), std::uint8_t(v.z() * 255)});
                 }
             }
@@ -276,8 +282,8 @@ SCENARIO("Loading an OBJ with vertex colors", "[obj]")
         REQUIRE(result.has_value());
         THEN("they are normalized")
         {
-            REQUIRE(result->face_colors[0].corners[0] == Biz::ObjRgb8{255, 0, 0});
-            REQUIRE(result->face_colors[0].corners[1] == Biz::ObjRgb8{255, 255, 255});
+            REQUIRE(corner(result->face_colors[0], 0) == Biz::ObjRgb8{255, 0, 0});
+            REQUIRE(corner(result->face_colors[0], 1) == Biz::ObjRgb8{255, 255, 255});
         }
     }
     GIVEN("a face that has a material and vertex colors")
@@ -294,10 +300,13 @@ SCENARIO("Loading an OBJ with vertex colors", "[obj]")
         REQUIRE(result.has_value());
         THEN("the material wins, and faces with an unknown material fall back to vertex colors")
         {
-            REQUIRE(result->face_colors[0].source == Source::Material);
-            REQUIRE(result->face_colors[0].corners[0] == Biz::ObjRgb8{0, 255, 0});
-            REQUIRE(result->face_colors[2].source == Source::Vertex);
-            REQUIRE(result->face_colors[2].corners[0] == Biz::ObjRgb8{255, 0, 0});
+            REQUIRE(result->face_colors[0].material.has_value());
+            REQUIRE(corner(result->face_colors[0], 0) == Biz::ObjRgb8{0, 255, 0});
+            // The vertex colors are kept as well, for when they are asked for explicitly.
+            REQUIRE(corner(result->face_colors[0], 0, Biz::ObjColorSource::Vertex) == Biz::ObjRgb8{255, 0, 0});
+            REQUIRE_FALSE(result->face_colors[2].material.has_value());
+            REQUIRE(corner(result->face_colors[2], 0) == Biz::ObjRgb8{255, 0, 0});
+            REQUIRE_FALSE(result->face_colors[2].corners(Biz::ObjColorSource::Material).has_value());
         }
     }
     GIVEN("a model without any color")

@@ -869,16 +869,16 @@ void ProjectInteractor::on_virtual_extruders_changed(
     }
 }
 
-void ProjectInteractor::assign_imported_colors(
+void ProjectInteractor::assign_colors_to_volumes(
     SelectionId project_id,
     SelectionId config_container_id,
-    const FileLoadingLogic::ImportToSceneResult& import_result
+    const std::vector<VolumeColors>& volumes
 )
 {
     std::string problems;
-    for (const FileLoadingLogic::ImportedObjectColors& colored : import_result.colored_objects) {
+    for (const VolumeColors& colored : volumes) {
         const Project* project = m_workbench.find_project_by_id(project_id);
-        const ModelObject* object = project ? project->find_object_by_id(colored.instance.object_id) : nullptr;
+        const ModelObject* object = project ? project->find_object_by_id(colored.volume.object_id) : nullptr;
         if (object == nullptr || object->volumes.empty()) {
             continue;
         }
@@ -888,7 +888,10 @@ void ProjectInteractor::assign_imported_colors(
             file_problems += "\n- " + warning;
         }
 
-        const Domain::ElementRef volume_ref{colored.instance.object_id, 0, object->volumes.front()->id().id};
+        const Domain::ElementRef volume_ref{
+            colored.volume.object_id,
+            0,
+            colored.volume.has_volume() ? colored.volume.volume_id : object->volumes.front()->id().id};
         const auto assigned = assign_model_colors_to_extruders(
             project_id,
             config_container_id,
@@ -1552,7 +1555,7 @@ void ProjectInteractor::load_models_to_project(
         }
 
         // Done before the undo snapshot of arrange_added_instances(), so that painting is part of adding the object.
-        this->assign_imported_colors(project_id, bed.config_container_id, import_result);
+        this->assign_colors_to_volumes(project_id, bed.config_container_id, import_result.colored_objects);
 
         if (!temporary_sources) {
             set_project_dir(project_id, first_path);

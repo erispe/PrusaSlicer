@@ -6,6 +6,7 @@
 #include "Slic3r/Domain/TriangleMesh.hpp"
 #include "Slic3r/Biz/FileOpen/FileLoadJob.hpp"
 #include "Slic3r/Biz/Format/OBJ.hpp"
+#include "Slic3r/Biz/ObjColorMapping.hpp"
 
 #include <optional>
 #include <string>
@@ -60,16 +61,20 @@ struct ImportedFileData
 };
 
 /**
- * @brief Colors of an imported object that can be matched to extruders.
+ * @brief Color information of a model file.
  */
-struct ImportedObjectColors
+struct FileColors
 {
-    /// Instance of the object that was created for the file.
-    Domain::ElementRef instance;
-    std::string file_name;
     std::vector<Biz::ObjFaceColor> face_colors;
     std::vector<std::string> warnings;
 };
+
+/**
+ * @brief Reads the colors of a model file again, e.g. to reload the colors of a volume.
+ *
+ * @return Nothing if the file is not an OBJ, cannot be read, or carries no color information.
+ */
+std::optional<FileColors> read_file_colors(const std::string& input_file);
 
 /**
  * Result of importing source files into the scene graph.
@@ -79,8 +84,8 @@ struct ImportToSceneResult {
     Domain::ElementRefs instances;
     // True if at least one 3MF was loaded as geometry only.
     bool geometry_only_3mf = false;
-    // Objects created from files that carry color information.
-    std::vector<ImportedObjectColors> colored_objects;
+    // Objects created from files that carry color information, to be painted by the extruders closest to them.
+    std::vector<VolumeColors> colored_objects;
 };
 
 struct ImportOptions {

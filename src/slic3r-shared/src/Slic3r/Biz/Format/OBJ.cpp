@@ -168,39 +168,34 @@ tl::expected<ObjLoadResult, std::string> load_obj_impl(const std::string& path, 
 
                 if (with_colors) {
                     ObjFaceColor fc;
-                    if (current_material != nullptr && current_material->has_kd) {
-                        // A material color wins over vertex colors.
-                        fc.source = ObjFaceColor::Source::Material;
-                        fc.corners.fill(to_rgb8(current_material->kd, 1.f));
-                    } else if (has_vertex_colors) {
-                        std::array<std::optional<ObjRgb8>, 4> c;
-                        bool all = true;
-                        for (int k = 0; k < cnt; ++ k) {
-                            c[k] = vertex_color(indices[k]);
-                            all &= c[k].has_value();
-                        }
-                        if (all) {
-                            fc.source = ObjFaceColor::Source::Vertex;
-                            fc.corners = {*c[0], *c[1], *c[2]};
-                            face_colors.push_back(fc);
-                            if (cnt == 4) {
-                                // The second triangle of a quad is (0, 2, 3).
-                                fc.corners = {*c[0], *c[2], *c[3]};
-                                face_colors.push_back(fc);
-                            }
-                            continue;
-                        }
+                    if (current_material != nullptr && current_material->has_kd)
+                        fc.material = to_rgb8(current_material->kd, 1.f);
+                    std::array<std::optional<ObjRgb8>, 4> c;
+                    bool all = has_vertex_colors;
+                    for (int k = 0; k < cnt && all; ++ k) {
+                        c[k] = vertex_color(indices[k]);
+                        all &= c[k].has_value();
                     }
-                    face_colors.push_back(fc);
-                    if (cnt == 4)
+                    if (all) {
+                        fc.vertex = std::array<ObjRgb8, 3>{*c[0], *c[1], *c[2]};
                         face_colors.push_back(fc);
+                        if (cnt == 4) {
+                            // The second triangle of a quad is (0, 2, 3).
+                            fc.vertex = std::array<ObjRgb8, 3>{*c[0], *c[2], *c[3]};
+                            face_colors.push_back(fc);
+                        }
+                    } else {
+                        face_colors.push_back(fc);
+                        if (cnt == 4)
+                            face_colors.push_back(fc);
+                    }
                 }
             }
         }
 
     if (with_colors) {
         const auto num_uncolored = std::count_if(face_colors.begin(), face_colors.end(),
-            [](const ObjFaceColor& fc) { return fc.source == ObjFaceColor::Source::None; });
+            [](const ObjFaceColor& fc) { return ! fc.has_color(); });
         if (size_t(num_uncolored) == face_colors.size())
             face_colors.clear();
         else if (num_uncolored > 0)
@@ -217,8 +212,10 @@ tl::expected<ObjLoadResult, std::string> load_obj_impl(const std::string& path, 
     if (result.mesh.volume() < 0) {
         result.mesh.flip_triangles();
         // Flipping swaps the second and third vertex of every triangle, the corner colors follow.
-        for (ObjFaceColor& face_color : face_colors)
-            std::swap(face_color.corners[1], face_color.corners[2]);
+        for (ObjFaceColor& face_color : face_colors) {
+            if (face_color.vertex)
+                std::swap((*face_color.vertex)[1], (*face_color.vertex)[2]);
+        }
     }
     result.face_colors = std::move(face_colors);
     result.warnings    = std::move(warnings);

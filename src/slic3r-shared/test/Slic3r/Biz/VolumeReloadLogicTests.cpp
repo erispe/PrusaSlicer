@@ -5,6 +5,7 @@
 #include "Slic3r/App/Platform/StdMainThreadDispatcher.hpp"
 #include "Slic3r/Biz/Algorithms/BoundingBox.hpp"
 #include "Slic3r/Biz/Algorithms/TriangleMesh.hpp"
+#include "Slic3r/Biz/Format/OBJ.hpp"
 #include "Slic3r/Biz/Format/STL.hpp"
 #include "Slic3r/Biz/ProjectInteractor.hpp"
 #include "Slic3r/Biz/Scene/SceneInteractor.hpp"
@@ -16,6 +17,8 @@
 #include "Slic3r/TestUtils/TestData.hpp"
 
 #include <boost/filesystem/operations.hpp>
+#include <fmt/format.h>
+#include <fstream>
 
 using Slic3r::App::Plater::ThumbnailImageGenerator;
 using Slic3r::App::Platform::StdMainThreadDispatcher;
@@ -131,4 +134,82 @@ TEST_CASE_METHOD(
     CHECK(
         reloaded_volume.source.is_converted_from_inches == volume_source.is_converted_from_inches
     );
+}
+
+TEST_CASE_METHOD(
+    VolumeReloadLogicFixture,
+    "Reload from disk brings back the colors of an OBJ file",
+    "[VolumeReloadLogic][obj]"
+)
+{
+    // A cube of 10 mm whose corners at x = 0 are red and at x = 10 are blue.
+    std::string obj;
+    for (int i = 0; i < 8; ++i) {
+        const bool far_side = (i == 1 || i == 2 || i == 5 || i == 6);
+        obj += fmt::format(
+            "v {} {} {} {}\n",
+            far_side ? 10 : 0,
+            (i == 2 || i == 3 || i == 6 || i == 7) ? 10 : 0,
+            i >= 4 ? 10 : 0,
+            far_side ? "0 0 1" : "1 0 0"
+        );
+    }
+    obj += "f 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
+
+    const fs::path obj_path{fs::temp_directory_path() / fs::unique_path("%%%%-%%%%.obj")};
+    std::ofstream(obj_path.string(), std::ios::binary) << obj;
+
+    auto loaded = Slic3r::Biz::load_obj_with_colors(obj_path.string());
+    REQUIRE(loaded.has_value());
+    REQUIRE(loaded->face_colors.size() == 12);
+
+    ModelVolume::Source volume_source{.input_file = obj_path.string(), .object_idx = 0, .volume_idx = 0};
+    const ElementRefs instances = scene_interactor.new_object_from_mesh(
+        std::move(loaded->mesh),
+        obj_path.filename().string(),
+        volume_source
+    );
+    REQUIRE(instances.size() == 1);
+
+    const ReloadFromDiskResult result = reload_selection(
+        [](const fs::path&) -> std::optional<fs::path> { return std::nullopt; },
+        scene_interactor,
+        nullptr
+    );
+    REQUIRE(result.failed_volume_names.empty());
+    REQUIRE(result.changed_volume_count == 1);
+
+    THEN("the colors of the reloaded file are returned for the reloaded volume")
+    {
+        REQUIRE(result.volume_colors.size() == 1);
+        const auto& colors = result.volume_colors.front();
+        REQUIRE(colors.volume.object_id == instances.front().object_id);
+        REQUIRE(colors.face_colors.size() == 12);
+        REQUIRE(colors.face_colors.front().vertex.has_value());
+    }
+
+    THEN("assigning them paints the volume again, when the printer has several extruders")
+    {
+        const auto& config_container = project_interactor.selected_config_container();
+        const auto slot_count = config_container.selected_preset().hw_config.material_slot_count();
+        const ModelObject* object =
+            project_interactor.selected_project().find_object_by_id(instances.front().object_id);
+        REQUIRE(object != nullptr);
+        // Reloading the mesh dropped any painting.
+        REQUIRE_FALSE(object->volumes.front()->is_mm_painted());
+
+        if (slot_count >= 2) {
+            project_interactor.assign_colors_to_volumes(
+                project_interactor.selected_project_id(),
+                project_interactor.selected_config_container_id(),
+                result.volume_colors
+            );
+            REQUIRE(object->volumes.front()->is_mm_painted());
+        } else {
+            // The default test printer has a single extruder, so there is no palette to paint with.
+            WARN("The test printer has fewer than two extruders, repainting was not checked");
+        }
+    }
+
+    fs::remove(obj_path);
 }

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,25 +24,57 @@ struct ObjRgb8
     bool operator==(const ObjRgb8& other) const { return r == other.r && g == other.g && b == other.b; }
 };
 
+/// Which color information of an OBJ file to use.
+enum class ObjColorSource : std::uint8_t
+{
+    Material, ///< Diffuse color (Kd) of the face's .mtl material.
+    Vertex,   ///< Per-vertex colors ("v x y z r g b").
+};
+
 /// Color information of one triangle of a loaded OBJ file.
 struct ObjFaceColor
 {
-    enum class Source : std::uint8_t
-    {
-        None,     ///< The triangle has no color information.
-        Material, ///< Diffuse color (Kd) of the face's .mtl material. All three corners are equal.
-        Vertex,   ///< Per-vertex colors ("v x y z r g b"). The corners are in triangle index order.
-    };
+    /// Diffuse color (Kd) of the face's material, if it has one.
+    std::optional<ObjRgb8> material;
+    /// Vertex colors of the triangle's corners, in triangle index order. Set if all three corners have one.
+    std::optional<std::array<ObjRgb8, 3>> vertex;
 
-    Source                    source = Source::None;
-    std::array<ObjRgb8, 3>    corners{};
+    bool has_color() const { return material.has_value() || vertex.has_value(); }
+
+    /**
+     * @brief Colors of the three corners to paint with.
+     *
+     * @param source Which color information to use. By default the material color if the face has one,
+     *               otherwise the vertex colors.
+     * @return Nothing if the face has no color of the requested kind.
+     */
+    std::optional<std::array<ObjRgb8, 3>> corners(std::optional<ObjColorSource> source = std::nullopt) const
+    {
+        if (source == ObjColorSource::Vertex)
+            return vertex;
+        if (material)
+            return std::array<ObjRgb8, 3>{*material, *material, *material};
+        if (source == ObjColorSource::Material)
+            return std::nullopt;
+        return vertex;
+    }
 };
+
+/// Whether any face has the given kind of color.
+inline bool has_color_source(const std::vector<ObjFaceColor>& face_colors, ObjColorSource source)
+{
+    for (const ObjFaceColor& face : face_colors) {
+        if (source == ObjColorSource::Material ? face.material.has_value() : face.vertex.has_value())
+            return true;
+    }
+    return false;
+}
 
 struct ObjLoadResult
 {
     Domain::TriangleMesh mesh;
     /// One entry per triangle of `mesh`, in the same order. Empty if the file carries no usable color.
-    /// A face with a material color uses it, otherwise it falls back to vertex colors.
+    /// Material and vertex colors are kept apart, see ObjFaceColor::corners() for choosing between them.
     std::vector<ObjFaceColor> face_colors;
     /// Problems that did not prevent loading (missing .mtl, textured materials, ...), for display to the user.
     std::vector<std::string> warnings;
