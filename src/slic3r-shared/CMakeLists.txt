@@ -98,6 +98,10 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/Plater/VariableLayerHeightGizmo.cpp
         include/Slic3r/App/Plater/VariableLayerHeightDialog.hpp
         src/Slic3r/App/Plater/VariableLayerHeightDialog.cpp
+        include/Slic3r/App/Plater/ColorMappingDialog.hpp
+        src/Slic3r/App/Plater/ColorMappingDialog.cpp
+        include/Slic3r/App/Plater/ColorMappingGizmo.hpp
+        src/Slic3r/App/Plater/ColorMappingGizmo.cpp
         include/Slic3r/App/Plater/HeightRangeNodeTag.hpp
         include/Slic3r/App/Plater/HeightRangeGizmo.hpp
         src/Slic3r/App/Plater/HeightRangeGizmo.cpp

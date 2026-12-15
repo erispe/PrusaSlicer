@@ -932,13 +932,17 @@ void ProjectInteractor::assign_colors_to_volumes(
     );
 }
 
-void ProjectInteractor::paint_volumes_from_colors(
+size_t ProjectInteractor::paint_volumes_from_colors(
     SelectionId project_id,
     SelectionId config_container_id,
     const std::vector<VolumeColors>& volumes,
-    const std::optional<std::vector<unsigned int>>& chosen_physical_ids
+    const std::optional<std::vector<unsigned int>>& chosen_physical_ids,
+    std::optional<ObjColorSource> source,
+    const std::vector<Algorithms::VirtualExtruderPresets::BlendPreset>& new_blends,
+    const std::set<unsigned int>& excluded_virtual_ids
 )
 {
+    size_t painted_volumes = 0;
     std::string problems;
     for (const VolumeColors& colored : volumes) {
         const Project* project = m_workbench.find_project_by_id(project_id);
@@ -956,7 +960,17 @@ void ProjectInteractor::paint_volumes_from_colors(
             colored.volume.object_id,
             0,
             colored.volume.has_volume() ? colored.volume.volume_id : object->volumes.front()->id().id};
+        if (colored.face_colors.empty()) {
+            // Nothing to paint from, only the reasons are reported.
+            if (! file_problems.empty()) {
+                problems += (problems.empty() ? "" : "\n\n") + colored.file_name + ":" + file_problems;
+            }
+            continue;
+        }
+
         ModelColorOptions options;
+        options.source     = source;
+        options.new_blends = new_blends;
         if (chosen_physical_ids) {
             // Excluding a physical extruder excludes the blends that use it too.
             const Project* current_project = m_workbench.find_project_by_id(project_id);
@@ -966,6 +980,11 @@ void ProjectInteractor::paint_volumes_from_colors(
                 options.selected_extruder_ids = Algorithms::ColorMatch::palette_ids_for_physical_choice(
                     *chosen_physical_ids,
                     container->virtual_extruders()
+                );
+                // Blends the user switched off in the panel.
+                std::erase_if(
+                    *options.selected_extruder_ids,
+                    [&excluded_virtual_ids](unsigned int id) { return excluded_virtual_ids.contains(id); }
                 );
             }
         }
@@ -977,6 +996,7 @@ void ProjectInteractor::paint_volumes_from_colors(
             options
         );
         if (assigned) {
+            ++painted_volumes;
             SPDLOG_INFO(
                 "Assigned the colors of {} to extruders, {} extruders used",
                 colored.file_name,
@@ -994,6 +1014,81 @@ void ProjectInteractor::paint_volumes_from_colors(
     if (! problems.empty() && m_dialog_provider != nullptr) {
         m_dialog_provider->show_warning_dialog(problems, _u8L("Model colors"));
     }
+    return painted_volumes;
+}
+
+Domain::ElementRefs ProjectInteractor::selected_volumes_with_source_file() const
+{
+    const Project* project = m_workbench.find_project_by_id(this->selected_project_id());
+    Domain::ElementRefs result;
+    if (project == nullptr) {
+        return result;
+    }
+    for (const Domain::ElementRef& ref : m_scene_interactor.selected_volumes()) {
+        const ModelVolume* volume = project->find_volume_by_id(ref.object_id, ref.volume_id);
+        if (volume != nullptr && volume->is_model_part() && ! volume->source.input_file.empty()) {
+            result.emplace_back(ref.object_id, 0, ref.volume_id);
+        }
+    }
+    return result;
+}
+
+size_t ProjectInteractor::apply_model_colors_from_files(
+    SelectionId project_id,
+    SelectionId config_container_id,
+    const Domain::ElementRefs& volumes,
+    ObjColorSource source,
+    const std::vector<unsigned int>& chosen_physical_ids,
+    const std::vector<Algorithms::VirtualExtruderPresets::BlendPreset>& new_blends,
+    const std::set<unsigned int>& excluded_virtual_ids
+)
+{
+    const Project* project = m_workbench.find_project_by_id(project_id);
+    if (project == nullptr) {
+        return 0;
+    }
+
+    std::vector<VolumeColors> colors;
+    for (const Domain::ElementRef& ref : volumes) {
+        const ModelVolume* volume = project->find_volume_by_id(ref.object_id, ref.volume_id);
+        if (volume == nullptr) {
+            continue;
+        }
+
+        VolumeColors entry;
+        entry.volume    = ref;
+        entry.file_name = boost::filesystem::path(volume->source.input_file).filename().string();
+        const std::optional<FileLoadingLogic::FileColors> file_colors =
+            FileLoadingLogic::read_file_colors(volume->source.input_file);
+        if (! file_colors) {
+            entry.warnings.push_back(_u8L("The file cannot be read or has no color information."));
+        } else if (! has_color_source(file_colors->face_colors, source)) {
+            entry.warnings.push_back(
+                source == ObjColorSource::Vertex ? _u8L("The file has no vertex colors.") :
+                                                   _u8L("The file has no material colors.")
+            );
+            entry.warnings.insert(entry.warnings.end(), file_colors->warnings.begin(), file_colors->warnings.end());
+        } else {
+            entry.face_colors = file_colors->face_colors;
+            entry.warnings    = file_colors->warnings;
+        }
+        colors.push_back(std::move(entry));
+    }
+
+    const size_t painted =
+        this->paint_volumes_from_colors(
+            project_id,
+            config_container_id,
+            colors,
+            chosen_physical_ids,
+            source,
+            new_blends,
+            excluded_virtual_ids
+        );
+    if (painted > 0) {
+        this->undo_provider().take_snapshot(UndoSnapshotType::MMPaintingStroke);
+    }
+    return painted;
 }
 
 tl::expected<std::map<unsigned int, size_t>, std::string> ProjectInteractor::assign_model_colors_to_extruders(

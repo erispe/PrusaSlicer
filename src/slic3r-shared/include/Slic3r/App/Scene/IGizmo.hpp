@@ -154,6 +154,7 @@ enum class ToolType : uint8_t
     HeightRangeGizmo,
     SlaSupportPointsGizmo,
     SlaHollowGizmo,
+    ColorMappingGizmo,
     // add as needed, no printer type variants (use two distinct IToolGizmos with same type instead)
 };
 

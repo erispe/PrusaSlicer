@@ -44,6 +44,7 @@
 #include "Slic3r/App/Plater/SvgDialog.hpp"
 #include "Slic3r/App/Plater/SvgGizmo.hpp"
 #include "Slic3r/App/Plater/ArrangeGizmo.hpp"
+#include "Slic3r/App/Plater/ColorMappingGizmo.hpp"
 #include "Slic3r/App/Plater/PlaterScenePresenter.hpp"
 #include "Slic3r/App/Plater/PlaterRenderLayout.hpp"
 #include "Slic3r/App/Plater/ThumbnailImageGenerator.hpp"
@@ -764,6 +765,12 @@ void PlaterRenderModule::init_scene_layout()
         tool_name(Scene::ToolType::MultiMaterialPaintingGizmo)
     );
 
+    m_toolbar_color_mapping = m_layout->add_toolbar_item(
+        ToolbarID::ToolRight,
+        tool_icon(Scene::ToolType::ColorMappingGizmo),
+        tool_name(Scene::ToolType::ColorMappingGizmo)
+    );
+
     m_toolbar_text = m_layout->add_toolbar_item(
         ToolbarID::ToolRight,
         tool_icon(Scene::ToolType::TextGizmo),
@@ -884,6 +891,10 @@ void PlaterRenderModule::init_dialog_navigation()
     init_gizmo_dialog(
         Scene::ToolType::MultiMaterialPaintingGizmo,
         m_multi_material_painting_gizmo->release_ui_window()
+    );
+    init_gizmo_dialog(
+        Scene::ToolType::ColorMappingGizmo,
+        m_color_mapping_gizmo->release_ui_window()
     );
     init_gizmo_dialog(Scene::ToolType::Simplify, m_simplify_gizmo->release_ui_window());
     init_gizmo_dialog(Scene::ToolType::TextGizmo, m_text_gizmo->release_ui_window());
@@ -1079,6 +1090,8 @@ void PlaterRenderModule::init_gizmos()
         m_project_interactor,
         *m_scene_presenter
     );
+    m_color_mapping_gizmo =
+        &m_gizmo_manager->add_tool_gizmo<ColorMappingGizmo>(m_project_interactor);
     m_text_gizmo = &m_gizmo_manager->add_tool_gizmo<TextGizmo>(
         *m_device,
         *m_scene_presenter,
@@ -1150,6 +1163,8 @@ ToolBarButton* PlaterRenderModule::get_toolbar_button(Scene::ToolType tool_type)
         return m_toolbar_paint_on_fuzzy_skin;
     case Scene::ToolType::MultiMaterialPaintingGizmo:
         return m_toolbar_multi_material_painting;
+    case Scene::ToolType::ColorMappingGizmo:
+        return m_toolbar_color_mapping;
     case Scene::ToolType::TextGizmo:
         return m_toolbar_text;
     case Scene::ToolType::Svg:

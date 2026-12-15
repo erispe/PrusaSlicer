@@ -544,6 +544,32 @@ public:
         ExtruderPrompt prompt = ExtruderPrompt::Always
     );
 
+    /// Volumes of the selection that were imported from a file, so their colors can be read from it again.
+    Domain::ElementRefs selected_volumes_with_source_file() const;
+
+    /**
+     * @brief Paints the given volumes from the colors in their source files.
+     *
+     * Used by the color mapping panel. The volumes are painted with the extruders the user chose and
+     * with new blends, of which only the ones that end up painted are added to the project as virtual
+     * extruders. Problems, like a file without that kind of colors, are shown to the user.
+     *
+     * @param volumes          Volumes to paint, e.g. selected_volumes_with_source_file().
+     * @param source           Which colors to use, the material or the vertex colors.
+     * @param chosen_physical_ids 1-based physical extruders that may be used.
+     * @param new_blends       Blends to offer that are not virtual extruders of the project yet.
+     * @return How many volumes were painted. One undo step is taken if any.
+     */
+    size_t apply_model_colors_from_files(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id,
+        const Domain::ElementRefs& volumes,
+        ObjColorSource source,
+        const std::vector<unsigned int>& chosen_physical_ids,
+        const std::vector<Algorithms::VirtualExtruderPresets::BlendPreset>& new_blends,
+        const std::set<unsigned int>& excluded_virtual_ids = {}
+    );
+
     /// A physical extruder the user can include in or exclude from the palette.
     struct ExtruderOption
     {
@@ -903,12 +929,21 @@ private:
     FileOpen::FileLoadResult handle_file_load_job_exception(std::exception_ptr eptr);
 
 private:
-    /// Paints the volumes, limited to the chosen physical extruders (and the blends made of them) if set.
-    void paint_volumes_from_colors(
+    /**
+     * @brief Paints the volumes, limited to the chosen physical extruders (and the blends made of them) if set.
+     *
+     * A volume without face colors is not painted, only its warnings are reported.
+     *
+     * @return How many volumes were painted.
+     */
+    size_t paint_volumes_from_colors(
         Domain::SelectionId project_id,
         Domain::SelectionId config_container_id,
         const std::vector<VolumeColors>& volumes,
-        const std::optional<std::vector<unsigned int>>& chosen_physical_ids
+        const std::optional<std::vector<unsigned int>>& chosen_physical_ids,
+        std::optional<ObjColorSource> source = std::nullopt,
+        const std::vector<Algorithms::VirtualExtruderPresets::BlendPreset>& new_blends = {},
+        const std::set<unsigned int>& excluded_virtual_ids = {}
     );
 
     ExtruderChooser m_extruder_chooser;

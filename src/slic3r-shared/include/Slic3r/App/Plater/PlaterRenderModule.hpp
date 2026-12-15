@@ -68,6 +68,7 @@ class SlaHollowGizmo;
 class PaintOnSeamsGizmo;
 class PaintOnFuzzySkinGizmo;
 class MultiMaterialPaintingGizmo;
+class ColorMappingGizmo;
 class SimplifyGizmo;
 class TextGizmo;
 class SvgGizmo;
@@ -244,6 +245,7 @@ private:
     ToolBarButton* m_toolbar_paint_on_seams          = nullptr;
     ToolBarButton* m_toolbar_paint_on_fuzzy_skin     = nullptr;
     ToolBarButton* m_toolbar_multi_material_painting = nullptr;
+    ToolBarButton* m_toolbar_color_mapping           = nullptr;
     ToolBarButton* m_toolbar_text                    = nullptr;
     ToolBarButton* m_toolbar_svg                     = nullptr;
     ToolBarButton* m_toolbar_measure                 = nullptr;
@@ -264,6 +266,7 @@ private:
     PaintOnSeamsGizmo* m_paint_on_seams_gizmo                   = nullptr;
     PaintOnFuzzySkinGizmo* m_paint_on_fuzzy_skin_gizmo          = nullptr;
     MultiMaterialPaintingGizmo* m_multi_material_painting_gizmo = nullptr;
+    ColorMappingGizmo* m_color_mapping_gizmo                    = nullptr;
     TextGizmo* m_text_gizmo                                     = nullptr;
     SvgGizmo* m_svg_gizmo                                       = nullptr;
     MeasureGizmo* m_measure_gizmo                               = nullptr;

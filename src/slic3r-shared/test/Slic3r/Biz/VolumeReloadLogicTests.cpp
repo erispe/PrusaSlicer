@@ -256,3 +256,66 @@ TEST_CASE_METHOD(
 
     fs::remove(obj_path);
 }
+
+TEST_CASE_METHOD(
+    VolumeReloadLogicFixture,
+    "Painting the selection from its source file reports a missing kind of color",
+    "[VolumeReloadLogic][obj]"
+)
+{
+    // A tetrahedron with vertex colors and without a material.
+    const std::string obj =
+        "v 0 0 0 1 0 0\nv 10 0 0 0 1 0\nv 0 10 0 0 0 1\nv 0 0 10 1 1 1\n"
+        "f 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n";
+    const fs::path obj_path{fs::temp_directory_path() / fs::unique_path("%%%%-%%%%.obj")};
+    std::ofstream(obj_path.string(), std::ios::binary) << obj;
+
+    auto loaded = Slic3r::Biz::load_obj_with_colors(obj_path.string());
+    REQUIRE(loaded.has_value());
+
+    ModelVolume::Source volume_source{.input_file = obj_path.string(), .object_idx = 0, .volume_idx = 0};
+    const ElementRefs instances = scene_interactor.new_object_from_mesh(
+        std::move(loaded->mesh),
+        obj_path.filename().string(),
+        volume_source
+    );
+    REQUIRE(instances.size() == 1);
+    scene_interactor.set_object_selection(
+        Slic3r::Biz::Scene::ObjectSelection{Slic3r::Biz::Scene::SelectionMode::Instance, instances}
+    );
+
+    const ElementRefs volumes = project_interactor.selected_volumes_with_source_file();
+    REQUIRE(volumes.size() == 1);
+    CHECK(volumes.front().object_id == instances.front().object_id);
+
+    const ModelObject* object =
+        project_interactor.selected_project().find_object_by_id(instances.front().object_id);
+    REQUIRE(object != nullptr);
+
+    // The file has no material, so nothing is painted from it.
+    CHECK(
+        project_interactor.apply_model_colors_from_files(
+            project_interactor.selected_project_id(),
+            project_interactor.selected_config_container_id(),
+            volumes,
+            Slic3r::Biz::ObjColorSource::Material,
+            {1, 2},
+            {}
+        ) == 0
+    );
+    CHECK_FALSE(object->volumes.front()->is_mm_painted());
+
+    // The test printer has one extruder, so there is not enough to choose from, but it must not crash.
+    CHECK(
+        project_interactor.apply_model_colors_from_files(
+            project_interactor.selected_project_id(),
+            project_interactor.selected_config_container_id(),
+            volumes,
+            Slic3r::Biz::ObjColorSource::Vertex,
+            {1},
+            {}
+        ) == 0
+    );
+
+    fs::remove(obj_path);
+}
