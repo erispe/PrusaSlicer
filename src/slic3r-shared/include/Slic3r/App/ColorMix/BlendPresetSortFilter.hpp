@@ -7,6 +7,12 @@
 
 namespace Slic3r::App::ColorMix {
 
+/**
+ * @brief Palette order of blend tiles: fewer extruders first, then by hue bucket and lightness,
+ * grays last. Shared by the Color Mix and the Color Mapping panels.
+ */
+bool blend_tile_palette_less(const BlendTileData& lhs, const BlendTileData& rhs);
+
 class BlendPresetSortFilter : public Biz::ObservableListSortFilter<BlendTileData, size_t>
 {
 public:

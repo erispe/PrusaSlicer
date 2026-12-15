@@ -39,6 +39,21 @@ std::tuple<int, int, double> palette_sort_key(const PerceptualColor& color)
 
 } // namespace
 
+bool blend_tile_palette_less(const BlendTileData& lhs, const BlendTileData& rhs)
+{
+    // A tile without a color goes last of its size.
+    const auto key = [](const BlendTileData& tile)
+    {
+        return std::make_tuple(
+            tile.preset.extruder_ids_1based.size(),
+            tile.perceptual_color.has_value() ? palette_sort_key(*tile.perceptual_color) :
+                                                std::make_tuple(2, 0, 0.0),
+            tile.candidate_index
+        );
+    };
+    return key(lhs) < key(rhs);
+}
+
 BlendPresetSortFilter::BlendPresetSortFilter(FnExtruderEnabled is_extruder_enabled) :
     m_is_extruder_enabled(std::move(is_extruder_enabled))
 {
@@ -66,23 +81,7 @@ BlendPresetSortFilter::BlendPresetSortFilter(FnExtruderEnabled is_extruder_enabl
             return false;
         }
     );
-    this->set_sort_fn(
-        [](const BlendTileData& lhs, const BlendTileData& rhs) -> bool
-        {
-            const auto lhs_key = std::make_tuple(
-                lhs.preset.extruder_ids_1based.size(),
-                palette_sort_key(*lhs.perceptual_color),
-                lhs.candidate_index
-            );
-            const auto rhs_key = std::make_tuple(
-                rhs.preset.extruder_ids_1based.size(),
-                palette_sort_key(*rhs.perceptual_color),
-                rhs.candidate_index
-            );
-
-            return lhs_key < rhs_key;
-        }
-    );
+    this->set_sort_fn(blend_tile_palette_less);
 }
 
 } // namespace Slic3r::App::ColorMix
